@@ -20,57 +20,64 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.poohu.app.ui.games.GamesRoute
 import com.poohu.app.ui.home.HomeRoute
+import com.poohu.app.ui.navigation.PoohuRoutes
 import com.poohu.app.ui.navigation.TopLevelDestination
 import com.poohu.app.ui.profile.ProfileRoute
+import com.poohu.app.ui.settings.SettingsRoute
 
 /**
  * 应用根界面：Scaffold + 底部导航 + NavHost。
  * 每个一级页面是一个独立路由，切换时通过 saveState/restoreState 保留各自的滚动位置和状态。
+ * 二级页面（如设置）不显示底部导航，只保留返回。
  */
 @Composable
 fun PoohuApp() {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    val isTopLevel = currentRoute == null ||
+        TopLevelDestination.entries.any { it.route == currentRoute }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                TopLevelDestination.entries.forEach { destination ->
-                    val selected = currentRoute == destination.route
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            if (!selected) {
-                                navController.navigate(destination.route) {
-                                    // 始终回到起始页再切 tab，避免返回栈无限堆叠
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+            if (isTopLevel) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    TopLevelDestination.entries.forEach { destination ->
+                        val selected = currentRoute == destination.route
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                if (!selected) {
+                                    navController.navigate(destination.route) {
+                                        // 始终回到起始页再切 tab，避免返回栈无限堆叠
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
                                 }
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = destination.icon,
-                                contentDescription = destination.label,
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = destination.label,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                        ),
-                    )
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = destination.icon,
+                                    contentDescription = destination.label,
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = destination.label,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                        )
+                    }
                 }
             }
         },
@@ -84,7 +91,14 @@ fun PoohuApp() {
         ) {
             composable(TopLevelDestination.HOME.route) { HomeRoute() }
             composable(TopLevelDestination.GAMES.route) { GamesRoute() }
-            composable(TopLevelDestination.PROFILE.route) { ProfileRoute() }
+            composable(TopLevelDestination.PROFILE.route) {
+                ProfileRoute(
+                    onNavigateToSettings = { navController.navigate(PoohuRoutes.SETTINGS) },
+                )
+            }
+            composable(PoohuRoutes.SETTINGS) {
+                SettingsRoute(onBack = { navController.popBackStack() })
+            }
         }
     }
 }

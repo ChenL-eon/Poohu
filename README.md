@@ -6,6 +6,8 @@
 
 - 原生 Kotlin + Jetpack Compose（Material 3），单模块 `:app`
 - 三个一级页面：**首页**（信息流 + 分类筛选 + 下拉刷新）、**比赛**（按状态/日期分组的赛程 + 球类筛选）、**我的**（资料卡 + 数据统计 + 菜单）
+- **设置页**（我的 → 设置，二级路由，进入后隐藏底部导航）：主题模式（跟随系统/浅色/深色）、列表是否显示帖子摘要、清除缓存（显示占用并真实清理）、关于（版本号、开源地址、数据来源）
+- 设置通过 DataStore Preferences 持久化：主题切换即时生效（含状态栏图标颜色），摘要开关实时作用于首页卡片
 - 数据全部来自 `data/fake/` 下的三个假 Repository（模拟 350ms 延迟），暂未申请网络权限
 
 ## 目录结构
@@ -18,6 +20,7 @@ app/src/main/java/com/poohu/app/
 ├── data/
 │   ├── model/                 # Post / Match / UserProfile
 │   ├── repository/            # 仓库接口（上层只依赖接口）
+│   ├── settings/              # AppSettings / ThemeMode + DataStore 实现
 │   └── fake/                  # 假数据实现 + 示例数据
 └── ui/
     ├── PoohuApp.kt            # Scaffold + 底部导航 + NavHost
@@ -27,7 +30,8 @@ app/src/main/java/com/poohu/app/
     ├── util/                  # 计数格式化
     ├── home/                  # 首页：Screen + ViewModel + UiState
     ├── games/                 # 比赛：Screen + ViewModel + UiState
-    └── profile/               # 我的：Screen + ViewModel + UiState
+    ├── profile/               # 我的：Screen + ViewModel + UiState
+    └── settings/              # 设置：Screen + ViewModel + UiState
 ```
 
 ## 构建

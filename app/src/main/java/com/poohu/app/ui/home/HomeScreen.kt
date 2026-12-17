@@ -94,6 +94,7 @@ fun HomeScreen(
                     items(uiState.posts, key = { it.id }) { post ->
                         PostCard(
                             post = post,
+                            showExcerpt = uiState.showExcerpt,
                             onClick = {
                                 Toast.makeText(context, "帖子详情页待接入：${post.title}", Toast.LENGTH_SHORT).show()
                             },
@@ -166,6 +167,7 @@ private fun CategoryRow(
 @Composable
 private fun PostCard(
     post: Post,
+    showExcerpt: Boolean,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -207,7 +209,7 @@ private fun PostCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            if (post.excerpt.isNotBlank()) {
+            if (showExcerpt && post.excerpt.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = post.excerpt,

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.poohu.app.data.model.Post
 import com.poohu.app.data.model.PostCategory
 import com.poohu.app.data.repository.FeedRepository
+import com.poohu.app.data.repository.SettingsRepository
 import com.poohu.app.ui.appContainer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -24,9 +25,14 @@ data class HomeUiState(
     val posts: List<Post> = emptyList(),
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
+    /** 来自设置页：列表卡片是否显示摘要 */
+    val showExcerpt: Boolean = true,
 )
 
-class HomeViewModel(private val repository: FeedRepository) : ViewModel() {
+class HomeViewModel(
+    private val repository: FeedRepository,
+    private val settingsRepository: SettingsRepository,
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -36,6 +42,12 @@ class HomeViewModel(private val repository: FeedRepository) : ViewModel() {
 
     init {
         loadPosts(showLoading = true)
+        // 设置页改动「显示摘要」后，已存在的主页 ViewModel 也能立刻生效
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                _uiState.update { it.copy(showExcerpt = settings.showExcerpt) }
+            }
+        }
     }
 
     fun selectCategory(category: PostCategory?) {
@@ -81,7 +93,8 @@ class HomeViewModel(private val repository: FeedRepository) : ViewModel() {
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                HomeViewModel(appContainer().feedRepository)
+                val container = appContainer()
+                HomeViewModel(container.feedRepository, container.settingsRepository)
             }
         }
     }

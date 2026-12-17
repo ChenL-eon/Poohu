@@ -70,6 +70,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
 
+    // ---------- 本地存储 ----------
+    implementation(libs.androidx.datastore.preferences)
+
     // ---------- 协程 ----------
     implementation(libs.kotlinx.coroutines.android)
 
