@@ -1,7 +1,5 @@
 package com.poohu.app.ui.settings
 
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,13 +40,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.poohu.app.data.settings.ThemeMode
+import com.poohu.app.ui.util.AppLinks
 import com.poohu.app.ui.util.formatBytes
-
-private const val REPOSITORY_URL = "https://github.com/ChenL-eon/Poohu"
+import com.poohu.app.ui.util.openExternalUrl
 
 @Composable
 fun SettingsRoute(
     onBack: () -> Unit,
+    onNavigateToAbout: () -> Unit,
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -66,12 +65,8 @@ fun SettingsRoute(
         onThemeModeChange = viewModel::setThemeMode,
         onShowExcerptChange = viewModel::setShowExcerpt,
         onClearCache = viewModel::clearCache,
-        onOpenRepository = {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(REPOSITORY_URL))
-            runCatching { context.startActivity(intent) }.onFailure {
-                Toast.makeText(context, REPOSITORY_URL, Toast.LENGTH_LONG).show()
-            }
-        },
+        onOpenRepository = { context.openExternalUrl(AppLinks.REPOSITORY_URL) },
+        onNavigateToAbout = onNavigateToAbout,
     )
 }
 
@@ -83,6 +78,7 @@ fun SettingsScreen(
     onShowExcerptChange: (Boolean) -> Unit,
     onClearCache: () -> Unit,
     onOpenRepository: () -> Unit,
+    onNavigateToAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -119,6 +115,12 @@ fun SettingsScreen(
                 )
             }
             SettingsSection(title = "关于") {
+                ActionRow(
+                    title = "关于 Poohu",
+                    description = "版本信息、检查更新与开源地址",
+                    onClick = onNavigateToAbout,
+                )
+                SectionDivider()
                 InfoRow(title = "版本", trailing = uiState.versionName)
                 SectionDivider()
                 ActionRow(

@@ -18,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.poohu.app.ui.about.AboutRoute
 import com.poohu.app.ui.games.GamesRoute
 import com.poohu.app.ui.home.HomeRoute
 import com.poohu.app.ui.navigation.PoohuRoutes
@@ -28,7 +29,7 @@ import com.poohu.app.ui.settings.SettingsRoute
 /**
  * 应用根界面：Scaffold + 底部导航 + NavHost。
  * 每个一级页面是一个独立路由，切换时通过 saveState/restoreState 保留各自的滚动位置和状态。
- * 二级页面（如设置）不显示底部导航，只保留返回。
+ * 二级页面（如设置、关于）不显示底部导航，只保留返回。
  */
 @Composable
 fun PoohuApp() {
@@ -94,10 +95,17 @@ fun PoohuApp() {
             composable(TopLevelDestination.PROFILE.route) {
                 ProfileRoute(
                     onNavigateToSettings = { navController.navigate(PoohuRoutes.SETTINGS) },
+                    onNavigateToAbout = { navController.navigate(PoohuRoutes.ABOUT) },
                 )
             }
             composable(PoohuRoutes.SETTINGS) {
-                SettingsRoute(onBack = { navController.popBackStack() })
+                SettingsRoute(
+                    onBack = { navController.popBackStack() },
+                    onNavigateToAbout = { navController.navigate(PoohuRoutes.ABOUT) },
+                )
+            }
+            composable(PoohuRoutes.ABOUT) {
+                AboutRoute(onBack = { navController.popBackStack() })
             }
         }
     }

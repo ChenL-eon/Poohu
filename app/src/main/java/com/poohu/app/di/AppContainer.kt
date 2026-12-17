@@ -4,9 +4,11 @@ import android.content.Context
 import com.poohu.app.data.fake.FakeFeedRepository
 import com.poohu.app.data.fake.FakeMatchRepository
 import com.poohu.app.data.fake.FakeUserRepository
+import com.poohu.app.data.remote.GitHubUpdateRepository
 import com.poohu.app.data.repository.FeedRepository
 import com.poohu.app.data.repository.MatchRepository
 import com.poohu.app.data.repository.SettingsRepository
+import com.poohu.app.data.repository.UpdateRepository
 import com.poohu.app.data.repository.UserRepository
 import com.poohu.app.data.settings.DataStoreSettingsRepository
 
@@ -19,6 +21,7 @@ interface AppContainer {
     val matchRepository: MatchRepository
     val userRepository: UserRepository
     val settingsRepository: SettingsRepository
+    val updateRepository: UpdateRepository
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -30,4 +33,5 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val settingsRepository: SettingsRepository by lazy {
         DataStoreSettingsRepository(appContext)
     }
+    override val updateRepository: UpdateRepository by lazy { GitHubUpdateRepository() }
 }

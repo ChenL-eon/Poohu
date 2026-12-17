@@ -24,18 +24,13 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,7 +45,6 @@ import com.poohu.app.data.model.UserProfile
 import com.poohu.app.ui.components.EmptyState
 import com.poohu.app.ui.components.InitialAvatar
 import com.poohu.app.ui.components.LoadingState
-import com.poohu.app.ui.util.appVersionName
 
 private data class ProfileMenuItem(
     val title: String,
@@ -69,12 +63,14 @@ private val PROFILE_MENU = listOf(
 @Composable
 fun ProfileRoute(
     onNavigateToSettings: () -> Unit,
+    onNavigateToAbout: () -> Unit,
     viewModel: ProfileViewModel = viewModel(factory = ProfileViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     ProfileScreen(
         uiState = uiState,
         onNavigateToSettings = onNavigateToSettings,
+        onNavigateToAbout = onNavigateToAbout,
     )
 }
 
@@ -82,17 +78,10 @@ fun ProfileRoute(
 fun ProfileScreen(
     uiState: ProfileUiState,
     onNavigateToSettings: () -> Unit,
+    onNavigateToAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var showAboutDialog by remember { mutableStateOf(false) }
-
-    if (showAboutDialog) {
-        AboutDialog(
-            versionName = context.appVersionName(),
-            onDismiss = { showAboutDialog = false },
-        )
-    }
 
     when {
         uiState.isLoading -> LoadingState(modifier)
@@ -111,7 +100,7 @@ fun ProfileScreen(
                         onItemClick = { item ->
                             when (item.title) {
                                 "设置" -> onNavigateToSettings()
-                                "关于 Poohu" -> showAboutDialog = true
+                                "关于 Poohu" -> onNavigateToAbout()
                                 else -> Toast.makeText(context, "「${item.title}」功能开发中", Toast.LENGTH_SHORT).show()
                             }
                         },
@@ -130,27 +119,6 @@ fun ProfileScreen(
             }
         }
     }
-}
-
-@Composable
-private fun AboutDialog(
-    versionName: String,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("关于 Poohu") },
-        text = {
-            Text(
-                "版本 $versionName\n\n" +
-                    "第三方虎扑安卓客户端（学习自用），当前为假数据演示框架。\n\n" +
-                    "github.com/ChenL-eon/Poohu",
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("知道了") }
-        },
-    )
 }
 
 @Composable

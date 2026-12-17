@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 当前全部为假数据，暂未申请 INTERNET 权限；接入真实接口时再加 -->
+    <!-- 业务数据仍为假数据；INTERNET 仅用于「检查更新」访问 GitHub Releases 公开接口 -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".PoohuApplication"
