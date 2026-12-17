@@ -1,0 +1,348 @@
+package com.poohu.app.ui.games
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.poohu.app.data.model.Match
+import com.poohu.app.data.model.MatchStatus
+import com.poohu.app.data.model.Sport
+import com.poohu.app.data.model.Team
+import com.poohu.app.ui.components.EmptyState
+import com.poohu.app.ui.components.LoadingState
+import com.poohu.app.ui.components.SelectableChip
+import java.time.LocalDate
+
+@Composable
+fun GamesRoute(viewModel: GamesViewModel = viewModel(factory = GamesViewModel.Factory)) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    GamesScreen(
+        uiState = uiState,
+        onSportSelected = viewModel::selectSport,
+        onRefresh = viewModel::refresh,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GamesScreen(
+    uiState: GamesUiState,
+    onSportSelected: (Sport?) -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val today = remember { LocalDate.now() }
+    val dateText = remember(today) { "${today.monthValue}月${today.dayOfMonth}日 · 今日赛程" }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+        ) {
+            Text(
+                text = "比赛",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = dateText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        SportRow(selected = uiState.selectedSport, onSelected = onSportSelected)
+
+        PullToRefreshBox(
+            isRefreshing = uiState.isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                uiState.isLoading -> LoadingState()
+                uiState.sections.isEmpty() -> EmptyState("暂时没有比赛")
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    uiState.sections.forEach { section ->
+                        item(key = "header-${section.title}") {
+                            SectionHeader(title = section.title, count = section.matches.size)
+                        }
+                        items(
+                            count = section.matches.size,
+                            key = { index -> section.matches[index].id },
+                        ) { index ->
+                            MatchCard(match = section.matches[index])
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SportRow(
+    selected: Sport?,
+    onSelected: (Sport?) -> Unit,
+) {
+    val options = remember { listOf<Sport?>(null) + Sport.entries }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { sport ->
+            SelectableChip(
+                text = sport?.label ?: "全部",
+                selected = sport == selected,
+                onClick = { onSelected(sport) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, count: Int) {
+    val accent = if (title == "进行中") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(14.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(accent),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = "$count 场",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun MatchCard(match: Match) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LeagueTag(match.league)
+                Spacer(Modifier.width(8.dp))
+                StatusLabel(match.status)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = topRightText(match),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TeamSide(team = match.home, alignEnd = false, modifier = Modifier.weight(1f))
+                ScoreBlock(match)
+                TeamSide(team = match.away, alignEnd = true, modifier = Modifier.weight(1f))
+            }
+
+            if (!match.venue.isNullOrBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = match.venue,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+private fun topRightText(match: Match): String = when (match.status) {
+    MatchStatus.LIVE -> match.phase.orEmpty()
+    MatchStatus.UPCOMING, MatchStatus.FINISHED -> match.dateLabel
+}
+
+@Composable
+private fun LeagueTag(league: String) {
+    Text(
+        text = league,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun StatusLabel(status: MatchStatus) {
+    val color = if (status == MatchStatus.LIVE) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (status == MatchStatus.LIVE) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(color),
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            text = status.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (status == MatchStatus.LIVE) FontWeight.Bold else FontWeight.Normal,
+            color = color,
+        )
+    }
+}
+
+@Composable
+private fun TeamSide(
+    team: Team,
+    alignEnd: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start,
+    ) {
+        if (alignEnd) {
+            TeamName(team.name, textAlign = TextAlign.End)
+            Spacer(Modifier.width(8.dp))
+            TeamBadge(team)
+        } else {
+            TeamBadge(team)
+            Spacer(Modifier.width(8.dp))
+            TeamName(team.name, textAlign = TextAlign.Start)
+        }
+    }
+}
+
+@Composable
+private fun TeamName(name: String, textAlign: TextAlign) {
+    Text(
+        text = name,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = textAlign,
+    )
+}
+
+@Composable
+private fun TeamBadge(team: Team) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(Color(team.colorArgb)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = team.abbr,
+            color = Color.White,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun ScoreBlock(match: Match) {
+    val homeScore = match.homeScore
+    val awayScore = match.awayScore
+    Column(
+        modifier = Modifier.width(92.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (homeScore == null || awayScore == null) {
+            Text(
+                text = "VS",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = match.startTime,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        } else {
+            val finished = match.status == MatchStatus.FINISHED
+            Text(
+                text = "$homeScore : $awayScore",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (finished) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
