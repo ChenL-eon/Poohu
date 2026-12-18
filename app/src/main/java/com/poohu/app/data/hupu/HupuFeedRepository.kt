@@ -26,7 +26,8 @@ import kotlin.random.Random
  * - `/all-nba`、`/all-cba`、`/all-soccer` 等是各板块热帖流。
  *
  * 「推荐」每次固定抓全站混合流，再随机搭两个板块，并行抓取后交错合并并去重，
- * 既能覆盖全站内容，下拉刷新也会换一批。各分类页抓取对应板块并合并。
+ * 既能覆盖全站内容，下拉刷新也会换一批。
+ * 固定分区（NBA/CBA/足球/步行街/装备）不做随机轮转或打乱，直接按 SSR 列表原顺序展示。
  */
 class HupuFeedRepository : FeedRepository {
 
@@ -47,8 +48,14 @@ class HupuFeedRepository : FeedRepository {
         if (lists.isEmpty()) {
             throw IOException("虎扑内容加载失败，请检查网络后重试")
         }
-        val rotated = lists.map { rotateForDisplay(it) }
-        interleave(rotated).distinctBy { it.id }
+        if (tab == HomeTab.RECOMMEND) {
+            // 推荐保留随机轮转与交错打乱，让刷新能换一批内容
+            val rotated = lists.map { rotateForDisplay(it) }
+            interleave(rotated).distinctBy { it.id }
+        } else {
+            // 固定分区严格保持虎扑 SSR 页面顺序；足球多板块时按板块顺序拼接后去重
+            lists.flatten().distinctBy { it.id }
+        }
     }
 
     override suspend fun getPostAuthor(postId: Long): PostAuthor? = withContext(Dispatchers.IO) {
