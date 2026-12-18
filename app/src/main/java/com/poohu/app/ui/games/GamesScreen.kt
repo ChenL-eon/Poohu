@@ -198,14 +198,14 @@ private fun TodayLocateButton(onClick: () -> Unit, modifier: Modifier = Modifier
     val iconColor = MaterialTheme.colorScheme.onSurface
     Surface(
         onClick = onClick,
-        modifier = modifier.size(56.dp),
+        modifier = modifier.size(48.dp),
         shape = CircleShape,
         color = Color.White,
         contentColor = iconColor,
         shadowElevation = 6.dp,
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(26.dp)) {
+            Canvas(modifier = Modifier.size(22.dp)) {
             val centerPoint = center
             val strokeWidth = 2.dp.toPx()
             val minSize = size.minDimension
