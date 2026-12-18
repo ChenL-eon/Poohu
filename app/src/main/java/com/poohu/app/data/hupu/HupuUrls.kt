@@ -52,17 +52,15 @@ object HupuUrls {
             host.endsWith(".hoopchina.com.cn")
     }
 
-    /** 虎扑的队徽/图片地址常有 http 版本，已知 CDN 支持 https，统一升级避免被明文策略拦截。 */
+    /** 虎扑的图片地址常带 http 版本，已知 CDN 支持 https，统一升级避免被明文策略拦截。 */
     fun imageUrl(url: String?): String? {
         val trimmed = url?.trim().orEmpty()
         if (trimmed.isEmpty() || trimmed == "-") return null
-        if (trimmed.startsWith(LEGACY_HTTP_PREFIX, ignoreCase = true)) {
+        if (trimmed.startsWith("http://", ignoreCase = true)) {
             return "https://" + trimmed.substring("http://".length)
         }
         return trimmed
     }
-
-    private const val LEGACY_HTTP_PREFIX = "http://i11.hoopchina.com.cn"
 
     private fun encode(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8.toString())

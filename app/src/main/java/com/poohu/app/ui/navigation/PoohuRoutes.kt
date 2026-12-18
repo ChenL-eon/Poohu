@@ -11,12 +11,12 @@ object PoohuRoutes {
     const val MY_REPLIES = "my_replies"
     const val MY_FAVORITES = "my_favorites"
     const val HISTORY = "history"
-    const val THREAD_WEB = "thread_web?tid={tid}&title={title}"
+    const val THREAD_DETAIL = "thread_detail?tid={tid}&title={title}"
     const val MATCH_DETAIL = "match_detail?url={url}"
     const val RATING_DETAIL = "rating_detail?type={type}&no={no}&name={name}"
 
-    fun threadWeb(tid: String, title: String): String =
-        "thread_web?tid=${Uri.encode(tid)}&title=${Uri.encode(title)}"
+    fun threadDetail(tid: String, title: String): String =
+        "thread_detail?tid=${Uri.encode(tid)}&title=${Uri.encode(title)}"
 
     fun matchDetail(detailUrl: String): String = "match_detail?url=${Uri.encode(detailUrl)}"
 

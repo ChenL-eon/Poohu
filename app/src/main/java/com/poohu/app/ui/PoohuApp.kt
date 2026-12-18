@@ -65,7 +65,7 @@ import com.poohu.app.ui.profile.MyContentRoute
 import com.poohu.app.ui.profile.ProfileContentType
 import com.poohu.app.ui.profile.ProfileRoute
 import com.poohu.app.ui.settings.SettingsRoute
-import com.poohu.app.ui.web.HupuThreadWebRoute
+import com.poohu.app.ui.thread.ThreadDetailRoute
 
 /**
  * 应用根界面：Scaffold + 底部导航 + NavHost。
@@ -97,7 +97,7 @@ fun PoohuApp() {
                 viewedAt = System.currentTimeMillis(),
             ),
         )
-        navController.navigate(PoohuRoutes.threadWeb(tid, title.ifBlank { "帖子详情" }))
+        navController.navigate(PoohuRoutes.threadDetail(tid, title.ifBlank { "帖子详情" }))
     }
 
     fun openHistoryEntry(entry: HistoryEntry) {
@@ -286,7 +286,7 @@ fun PoohuApp() {
                 )
             }
             composable(
-                route = PoohuRoutes.THREAD_WEB,
+                route = PoohuRoutes.THREAD_DETAIL,
                 arguments = listOf(
                     navArgument("tid") {
                         type = NavType.StringType
@@ -298,7 +298,7 @@ fun PoohuApp() {
                     },
                 ),
             ) { entry ->
-                HupuThreadWebRoute(
+                ThreadDetailRoute(
                     tid = entry.arguments?.getString("tid").orEmpty(),
                     title = entry.arguments?.getString("title").orEmpty(),
                     onBack = { navController.popBackStack() },
