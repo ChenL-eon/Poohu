@@ -155,8 +155,15 @@ class HupuFeedRepository : FeedRepository {
         return result
     }
 
-    /** 固定分区：严格按虎扑 SSR 页面的原始顺序返回。 */
+    /** 固定分区：严格按虎扑原始顺序返回（体育分区走官方频道资讯流，其余走社区 SSR 列表）。 */
     private suspend fun fixedTabPosts(tab: HomeTab): List<Post> {
+        if (tab == HomeTab.NBA || tab == HomeTab.CBA || tab == HomeTab.FOOTBALL) {
+            val posts = fetchLeagueNews(tab)
+            if (posts.isEmpty()) {
+                throw IOException("虎扑资讯加载失败，请检查网络后重试")
+            }
+            return posts
+        }
         val paths = tabBoards(tab)
         val lists = coroutineScope {
             paths.map { path ->
@@ -168,6 +175,87 @@ class HupuFeedRepository : FeedRepository {
         }
         // 足球多板块时按板块顺序拼接后去重
         return lists.flatten().distinctBy { it.id }
+    }
+
+    /**
+     * 体育分区资讯：与虎扑官方频道一致，取移动端频道页内嵌的 `newsData`（足球为 `news`）。
+     * 列表本身是「置顶 + 最新」顺序，附带封面、回复数和亮回复数。
+     */
+    private suspend fun fetchLeagueNews(tab: HomeTab): List<Post> = withContext(Dispatchers.IO) {
+        val channel = when (tab) {
+            HomeTab.NBA -> "nba"
+            HomeTab.CBA -> "cba"
+            HomeTab.FOOTBALL -> "soccer"
+            else -> return@withContext emptyList()
+        }
+        val html = fetchText(
+            url = "https://m.hupu.com/$channel",
+            accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            readTimeoutMs = 15_000,
+        )
+        if (html.isBlank()) return@withContext emptyList()
+        withContext(Dispatchers.Default) { parseLeagueNews(html, tab) }
+    }
+
+    private fun parseLeagueNews(html: String, tab: HomeTab): List<Post> {
+        val root = extractNextData(html) ?: return emptyList()
+        val pageProps = root.optJSONObject("props")?.optJSONObject("pageProps") ?: return emptyList()
+        val items = pageProps.optJSONArray("newsData") ?: pageProps.optJSONArray("news") ?: return emptyList()
+        val isFootball = tab == HomeTab.FOOTBALL
+        val category = if (isFootball) PostCategory.FOOTBALL else PostCategory.BASKETBALL
+        val topic = if (isFootball) "足球资讯" else "篮球资讯"
+        val result = ArrayList<Post>(items.length())
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            // 没有 tid 的是活动/评分推广链接，点不进帖子详情，直接跳过
+            val id = clean(item.optString("tid")).toLongOrNull() ?: continue
+            val title = cleanText(item.optString("title"))
+            if (title.isEmpty()) continue
+            val replies = item.optInt("replies", 0).coerceAtLeast(0)
+            val lights = item.optInt("lights", 0).coerceAtLeast(0)
+            val rawTime = clean(item.optString("publishTime"))
+            val publishedAt = if (rawTime.length >= 16) rawTime.substring(5, 16) else rawTime
+            result.add(
+                Post(
+                    id = id,
+                    category = category,
+                    title = title,
+                    excerpt = "",
+                    author = "",
+                    publishedAt = publishedAt,
+                    views = 0,
+                    replies = replies,
+                    likes = lights,
+                    isPinned = hasPinnedBadge(item.optJSONArray("badge")),
+                    isHot = replies >= HOT_REPLY_THRESHOLD,
+                    topic = topic,
+                    cover = HupuUrls.thumbnailUrl(clean(item.optString("img"))).orEmpty(),
+                ),
+            )
+        }
+        return result
+    }
+
+    private fun hasPinnedBadge(badges: JSONArray?): Boolean {
+        if (badges == null) return false
+        for (i in 0 until badges.length()) {
+            val badge = badges.optJSONObject(i) ?: continue
+            if (clean(badge.optString("name")) == "置顶") return true
+        }
+        return false
+    }
+
+    /** 从 Next.js 页面的 `<script id="__NEXT_DATA__">` 中提取页面数据 JSON。 */
+    private fun extractNextData(html: String): JSONObject? {
+        val marker = "<script id=\"__NEXT_DATA__\""
+        val start = html.indexOf(marker)
+        if (start < 0) return null
+        val openEnd = html.indexOf('>', start)
+        if (openEnd < 0) return null
+        val close = html.indexOf("</script>", openEnd)
+        if (close < 0) return null
+        val body = html.substring(openEnd + 1, close).trim()
+        return runCatching { JSONObject(body) }.getOrNull()
     }
 
     override suspend fun getPostAuthor(postId: Long): PostAuthor? = withContext(Dispatchers.IO) {
@@ -213,12 +301,12 @@ class HupuFeedRepository : FeedRepository {
         withContext(Dispatchers.Default) { parseBoardThreads(html, path) }
     }
 
-    private fun fetchText(url: String, accept: String): String {
-        repeat(2) { attempt ->
+    private fun fetchText(url: String, accept: String, readTimeoutMs: Int = 12_000): String {
+        repeat(3) { attempt ->
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8_000
-                readTimeout = 12_000
+                readTimeout = readTimeoutMs
                 setRequestProperty("User-Agent", DESKTOP_UA)
                 setRequestProperty("Accept", accept)
                 setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
@@ -233,11 +321,16 @@ class HupuFeedRepository : FeedRepository {
                 } else {
                     ""
                 }
+            } catch (e: IOException) {
+                // 超时/连接被重置：稍等后重试
+                ""
             } finally {
                 connection.disconnect()
             }
-            if (!isWafChallenge(body) || attempt == 1) return body
-            // 首次命中阿里云 WAF：响应已下发 acw_tc 等 Cookie，带上 Cookie 再请求一次
+            if (body.isNotBlank() && !isWafChallenge(body)) return body
+            if (body.isNotBlank() && attempt == 2) return body
+            // 命中阿里云 WAF 时响应已下发 acw_tc 等 Cookie，带上 Cookie 直接重试
+            if (attempt < 2) Thread.sleep(400L)
         }
         return ""
     }
