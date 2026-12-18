@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -21,8 +22,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -242,6 +245,16 @@ private fun FloatingNavigationBar(
     modifier: Modifier = Modifier,
     onSelect: (TopLevelDestination) -> Unit,
 ) {
+    val tabWidth = 84.dp
+    val tabSpacing = 2.dp
+    val selectedIndex = TopLevelDestination.entries
+        .indexOfFirst { it.route == currentRoute }
+        .coerceAtLeast(0)
+    val indicatorOffset by animateDpAsState(
+        targetValue = (tabWidth + tabSpacing) * selectedIndex,
+        animationSpec = tween(NAV_BAR_DURATION_MS, easing = FastOutSlowInEasing),
+        label = "navIndicatorOffset",
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -255,67 +268,71 @@ private fun FloatingNavigationBar(
             contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = 8.dp,
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TopLevelDestination.entries.forEach { destination ->
-                    val selected = currentRoute == destination.route
-                    val containerColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        },
-                        animationSpec = tween(NAV_BAR_DURATION_MS),
-                        label = "navItemContainer",
-                    )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = tween(NAV_BAR_DURATION_MS),
-                        label = "navItemContent",
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.08f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                        label = "navItemIconScale",
-                    )
-                    Surface(
-                        onClick = { if (!selected) onSelect(destination) },
-                        shape = RoundedCornerShape(24.dp),
-                        color = containerColor,
-                        contentColor = contentColor,
-                        modifier = Modifier.height(46.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                // 单一选中胶囊在两个 tab 之间滑动，避免新旧两个高亮色块同时出现
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .width(tabWidth)
+                        .height(46.dp),
+                ) {}
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(tabSpacing),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TopLevelDestination.entries.forEach { destination ->
+                        val selected = currentRoute == destination.route
+                        val contentColor by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = tween(NAV_BAR_DURATION_MS),
+                            label = "navItemContent",
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.08f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            label = "navItemIconScale",
+                        )
+                        Surface(
+                            onClick = { if (!selected) onSelect(destination) },
+                            shape = RoundedCornerShape(24.dp),
+                            color = Color.Transparent,
+                            contentColor = contentColor,
+                            modifier = Modifier
+                                .width(tabWidth)
+                                .height(46.dp),
                         ) {
-                            Icon(
-                                imageVector = destination.icon,
-                                contentDescription = destination.label,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    },
-                            )
-                            Text(
-                                text = destination.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = destination.icon,
+                                    contentDescription = destination.label,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        },
+                                )
+                                Text(
+                                    text = destination.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
