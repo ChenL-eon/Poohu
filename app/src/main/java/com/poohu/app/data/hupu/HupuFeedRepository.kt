@@ -10,8 +10,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -189,8 +192,11 @@ class HupuFeedRepository : FeedRepository {
     }
 
     /**
-     * 体育分区资讯：与虎扑官方频道一致，取移动端频道页内嵌的 `newsData`（足球为 `news`）。
-     * 列表本身是「置顶 + 最新」顺序，附带封面、回复数和亮回复数。
+     * 体育分区资讯：同时取官方频道页和虎扑实时资讯接口，合并后按「置顶 + 最新」展示。
+     *
+     * 官方频道页（`m.hupu.com/nba` 等）是服务端 pageCache 生成的快照，实测会比官方 App 晚
+     * 几分钟到十几分钟；PC 首页的 `/home/v1/news` 接口几乎是实时的，但没有发布时间和置顶标记，
+     * 所以用频道页补齐置顶、时间和其余旧条目，用实时接口把频道页缓存还没刷出来的新帖顶上来。
      */
     private suspend fun fetchLeagueNews(tab: HomeTab): List<Post> = withContext(Dispatchers.IO) {
         val channel = when (tab) {
@@ -199,14 +205,163 @@ class HupuFeedRepository : FeedRepository {
             HomeTab.FOOTBALL -> "soccer"
             else -> return@withContext emptyList()
         }
+        val (channelPosts, realtimePosts) = coroutineScope {
+            val channelDeferred = async {
+                runCatching { fetchChannelNews(channel, tab) }.getOrElse { emptyList() }
+            }
+            val realtimeDeferred = async {
+                runCatching { fetchRealtimeNews(tab) }.getOrElse { emptyList() }
+            }
+            channelDeferred.await() to realtimeDeferred.await()
+        }
+        if (channelPosts.isEmpty() && realtimePosts.isEmpty()) return@withContext emptyList()
+        mergeLeagueNews(channelPosts, realtimePosts)
+    }
+
+    private suspend fun fetchChannelNews(channel: String, tab: HomeTab): List<Post> {
         val html = fetchText(
             url = "https://m.hupu.com/$channel",
             accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             readTimeoutMs = 7_000,
             timeoutBudgetMs = 10_000,
         )
-        if (html.isBlank()) return@withContext emptyList()
-        withContext(Dispatchers.Default) { parseLeagueNews(html, tab) }
+        if (html.isBlank()) return emptyList()
+        return withContext(Dispatchers.Default) { parseLeagueNews(html, tab) }
+    }
+
+    /** 虎扑 PC 首页实时资讯接口：按发布时间倒序返回全站最新资讯，按分区筛出篮球/足球相关条目。 */
+    private suspend fun fetchRealtimeNews(tab: HomeTab): List<Post> {
+        val pages = if (tab == HomeTab.FOOTBALL) FOOTBALL_API_PAGES else BASKETBALL_API_PAGES
+        val bodies = coroutineScope {
+            (1..pages).map { page ->
+                async {
+                    fetchText(
+                        url = "https://www.hupu.com/home/v1/news?pageNo=$page&pageSize=50",
+                        accept = "application/json, text/plain, */*",
+                        readTimeoutMs = 4_000,
+                        timeoutBudgetMs = 5_000,
+                    )
+                }
+            }.awaitAll()
+        }
+        val isFootball = tab == HomeTab.FOOTBALL
+        val category = if (isFootball) PostCategory.FOOTBALL else PostCategory.BASKETBALL
+        val topic = if (isFootball) "足球资讯" else "篮球资讯"
+        val result = LinkedHashMap<Long, Post>()
+        withContext(Dispatchers.Default) {
+            for (body in bodies) {
+                if (body.isBlank()) continue
+                val root = runCatching { JSONObject(body) }.getOrNull() ?: continue
+                val items = root.optJSONArray("data") ?: continue
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    val topicName = clean(item.optString("topicName"))
+                    if (isFootball) {
+                        if (!isFootballTopic(topicName)) continue
+                    } else if (!isBasketballTopic(topicName)) {
+                        continue
+                    }
+                    val id = clean(item.optString("tid")).toLongOrNull() ?: continue
+                    if (result.containsKey(id)) continue
+                    val title = cleanText(item.optString("title"))
+                    if (title.isEmpty()) continue
+                    val replies = item.optInt("replies", 0).coerceAtLeast(0)
+                    result[id] = Post(
+                        id = id,
+                        category = category,
+                        title = title,
+                        excerpt = "",
+                        author = "",
+                        publishedAt = "",
+                        views = 0,
+                        replies = replies,
+                        likes = item.optInt("lights", 0).coerceAtLeast(0),
+                        isPinned = false,
+                        isHot = replies >= HOT_REPLY_THRESHOLD,
+                        topic = topic,
+                        cover = HupuUrls.thumbnailUrl(clean(item.optString("img"))).orEmpty(),
+                    )
+                }
+            }
+        }
+        return result.values.toList()
+    }
+
+    private fun isBasketballTopic(topic: String): Boolean =
+        topic.contains("篮球") || topic.contains("NBA") || topic.contains("CBA")
+
+    private fun isFootballTopic(topic: String): Boolean {
+        if (topic.contains("足球")) return true
+        return listOf("英超", "西甲", "意甲", "德甲", "法甲", "欧冠", "亚冠", "中超", "国足", "世界杯", "欧洲杯", "美洲杯")
+            .any { topic.contains(it) }
+    }
+
+    private suspend fun mergeLeagueNews(channelPosts: List<Post>, realtimePosts: List<Post>): List<Post> {
+        val channelById = channelPosts.associateBy { it.id }
+        val merged = ArrayList<Post>(LEAGUE_NEWS_LIMIT)
+        val seen = HashSet<Long>()
+        channelPosts.filter { it.isPinned }.forEach { post ->
+            if (merged.size < LEAGUE_NEWS_LIMIT && seen.add(post.id)) merged.add(post)
+        }
+        realtimePosts.forEach { post ->
+            if (merged.size < LEAGUE_NEWS_LIMIT && seen.add(post.id)) {
+                val channelPost = channelById[post.id]
+                merged.add(
+                    if (channelPost != null && channelPost.publishedAt.isNotBlank()) {
+                        post.copy(publishedAt = channelPost.publishedAt)
+                    } else {
+                        post
+                    },
+                )
+            }
+        }
+        // 实时接口条数不够时，用频道页剩下的条目补齐
+        if (merged.size < LEAGUE_NEWS_LIMIT) {
+            channelPosts.forEach { post ->
+                if (merged.size < LEAGUE_NEWS_LIMIT && seen.add(post.id)) merged.add(post)
+            }
+        }
+        val missingTimeIds = merged.filter { it.publishedAt.isBlank() }.map { it.id }
+        if (missingTimeIds.isEmpty()) return merged
+        val times = fetchThreadTimes(missingTimeIds)
+        if (times.isEmpty()) return merged
+        return merged.map { post ->
+            val time = times[post.id]
+            if (post.publishedAt.isBlank() && time != null) post.copy(publishedAt = time) else post
+        }
+    }
+
+    /** 实时接口不返回发布时间，对频道页里还没有的帖子补抓一次详情页顶部的发布时间。 */
+    private suspend fun fetchThreadTimes(ids: List<Long>): Map<Long, String> {
+        val limited = ids.take(MAX_THREAD_TIME_FETCHES)
+        val result = withTimeoutOrNull(THREAD_TIME_BUDGET_MS) {
+            val semaphore = Semaphore(THREAD_TIME_CONCURRENCY)
+            coroutineScope {
+                limited.map { id ->
+                    async {
+                        semaphore.withPermit {
+                            val html = fetchText(
+                                url = "https://bbs.hupu.com/$id.html",
+                                accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                                readTimeoutMs = 1_500,
+                                timeoutBudgetMs = 2_000,
+                            )
+                            id to parseThreadPublishedAt(html)
+                        }
+                    }
+                }.awaitAll()
+            }.filter { it.second.isNotBlank() }.toMap()
+        }
+        return result ?: emptyMap()
+    }
+
+    private fun parseThreadPublishedAt(html: String): String {
+        if (html.isBlank()) return ""
+        val exact = Regex("post-user-comp-info-top-time[^>]*>(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})").find(html)
+        val raw = exact?.groupValues?.get(1)
+            ?: Regex("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}").find(html)?.value
+            ?: return ""
+        return if (raw.length >= 16) raw.substring(5, 16) else raw
     }
 
     private fun parseLeagueNews(html: String, tab: HomeTab): List<Post> {
@@ -553,6 +708,13 @@ class HupuFeedRepository : FeedRepository {
         private const val HOT_REPLY_THRESHOLD = 1_000
         /** 推荐每次返回的条数 */
         private const val WINDOW_SIZE = 30
+        /** 体育分区资讯每页展示的条数（与官方频道页一致） */
+        private const val LEAGUE_NEWS_LIMIT = 35
+        private const val BASKETBALL_API_PAGES = 3
+        private const val FOOTBALL_API_PAGES = 4
+        private const val MAX_THREAD_TIME_FETCHES = 16
+        private const val THREAD_TIME_CONCURRENCY = 8
+        private const val THREAD_TIME_BUDGET_MS = 2_500L
         /** 步行街新帖插在第几条之后 */
         private const val FRESH_INSERT_AFTER = 3
         /** 池子复用时长；走完一轮会提前失效 */
