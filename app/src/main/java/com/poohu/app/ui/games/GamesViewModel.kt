@@ -180,9 +180,13 @@ class GamesViewModel(
             .filter { competition == null || it.competition.ifBlank { "其他" } == competition }
             .toList()
         val live = filtered.filter { it.status == MatchStatus.LIVE }.sortedBy { it.startTimeMillis }
-        val upcoming = filtered
+        val upcomingGroups = filtered
             .filter { it.status == MatchStatus.UPCOMING }
             .groupBy { it.dateLabel }
+            .entries
+            .sortedBy { entry ->
+                entry.value.minOfOrNull { it.startTimeMillis } ?: Long.MAX_VALUE
+            }
         val finishedGroups = filtered
             .filter { it.status == MatchStatus.FINISHED }
             .groupBy { it.dateLabel.ifBlank { "已结束" } }
@@ -193,7 +197,7 @@ class GamesViewModel(
 
         return buildList {
             if (live.isNotEmpty()) add(MatchSection("进行中", live))
-            upcoming.forEach { (dateLabel, list) ->
+            upcomingGroups.forEach { (dateLabel, list) ->
                 add(MatchSection(dateLabel, list.sortedBy { it.startTimeMillis }))
             }
             finishedGroups.forEach { (dateLabel, list) ->

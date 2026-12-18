@@ -16,9 +16,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.util.UUID
 
 /**
@@ -55,7 +53,6 @@ class HupuMatchRepository : MatchRepository {
             throw results.firstNotNullOfOrNull { it.exceptionOrNull() } ?: IOException("赛程加载失败")
         }
         successes.flatten()
-            .filter { inWindow(it.startTimeMillis, today) }
             .sortedBy { it.startTimeMillis }
             .distinctBy { it.id }
     }
@@ -123,19 +120,9 @@ class HupuMatchRepository : MatchRepository {
         Result.failure(e)
     }
 
-    /** 只展示今天前 2 天到未来 7 天的比赛，避免把接口返回的整月赛程全部铺开。 */
-    private fun inWindow(startTimeMillis: Long, today: LocalDate): Boolean {
-        if (startTimeMillis <= 0L) return true
-        val date = Instant.ofEpochMilli(startTimeMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-        return !date.isBefore(today.minusDays(PAST_DAYS)) && !date.isAfter(today.plusDays(FUTURE_DAYS))
-    }
-
     private companion object {
         const val COMMON_BUSINESS_ID = "commonhotsports"
         const val COMMON_CACHE_MILLIS = 60_000L
-        /** 展示接口返回的全部赛程（通常是当前月份），窗口放宽到前后一个月 */
-        const val PAST_DAYS = 31L
-        const val FUTURE_DAYS = 31L
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Poohu/1.0) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
 
