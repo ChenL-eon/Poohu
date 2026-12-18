@@ -42,4 +42,6 @@ data class Match(
     val venue: String? = null,
     /** 开赛时间戳（毫秒）；演示数据没有真实时间，默认为 0 */
     val startTimeMillis: Long = 0L,
+    /** 虎扑官方比赛详情页地址；演示数据为空 */
+    val detailUrl: String? = null,
 )

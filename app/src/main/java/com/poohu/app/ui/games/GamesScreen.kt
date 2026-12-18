@@ -1,7 +1,9 @@
 package com.poohu.app.ui.games
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +36,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.Image
 import androidx.compose.runtime.produceState
 import com.poohu.app.ui.components.TeamLogoLoader
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +55,10 @@ import com.poohu.app.ui.components.SelectableChip
 import java.time.LocalDate
 
 @Composable
-fun GamesRoute(viewModel: GamesViewModel = viewModel(factory = GamesViewModel.Factory)) {
+fun GamesRoute(
+    onOpenDetail: (String) -> Unit,
+    viewModel: GamesViewModel = viewModel(factory = GamesViewModel.Factory),
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(uiState.errorMessage) {
@@ -66,6 +70,9 @@ fun GamesRoute(viewModel: GamesViewModel = viewModel(factory = GamesViewModel.Fa
         uiState = uiState,
         onSportSelected = viewModel::selectSport,
         onCompetitionSelected = viewModel::selectCompetition,
+        onMatchClick = { match ->
+            match.detailUrl?.takeIf { it.isNotBlank() }?.let(onOpenDetail)
+        },
         onRefresh = viewModel::refresh,
     )
 }
@@ -76,6 +83,7 @@ fun GamesScreen(
     uiState: GamesUiState,
     onSportSelected: (Sport?) -> Unit,
     onCompetitionSelected: (String?) -> Unit,
+    onMatchClick: (Match) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -138,7 +146,10 @@ fun GamesScreen(
                             count = section.matches.size,
                             key = { index -> section.matches[index].id },
                         ) { index ->
-                            MatchCard(match = section.matches[index])
+                            MatchCard(
+                                match = section.matches[index],
+                                onClick = { onMatchClick(section.matches[index]) },
+                            )
                         }
                     }
                 }
@@ -252,11 +263,17 @@ private fun SectionHeader(title: String, count: Int) {
 }
 
 @Composable
-private fun MatchCard(match: Match) {
+private fun MatchCard(match: Match, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                enabled = !match.detailUrl.isNullOrBlank(),
+                onClick = onClick,
+            ),
     ) {
         Column(
             modifier = Modifier
@@ -290,6 +307,17 @@ private fun MatchCard(match: Match) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (!match.detailUrl.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "查看比赛详情 ›",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.End,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

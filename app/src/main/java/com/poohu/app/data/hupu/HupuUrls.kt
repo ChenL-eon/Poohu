@@ -28,6 +28,10 @@ object HupuUrls {
         return "$PASSPORT_BASE?phone=1&jumpurl=$encoded&from=$encoded#/"
     }
 
+    /** 虎扑官方比赛详情 H5（评分、数据统计、阵容等），用赛程接口里的 scoreItemKey 拼出。 */
+    fun detailUrl(outBizType: String, outBizNo: String): String =
+        "$DETAIL_BASE?outBizType=${encode(outBizType)}&outBizNo=${encode(outBizNo)}&isCheckInfo=1"
+
     /** 公开只读赛程接口：不需要 Cookie，按 businessId（nba / cba / epl / commonhotsports ...）拉取。 */
     fun scheduleUrl(businessId: String): String =
         "$SCHEDULE_BASE/1/8.2.10/matchallapi/bff/standard/getScheduleListByTagForH5" +

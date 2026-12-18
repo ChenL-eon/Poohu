@@ -183,16 +183,27 @@ class GamesViewModel(
         val upcoming = filtered
             .filter { it.status == MatchStatus.UPCOMING }
             .groupBy { it.dateLabel }
-        val finished = filtered
+        val finishedGroups = filtered
             .filter { it.status == MatchStatus.FINISHED }
-            .sortedByDescending { if (it.startTimeMillis > 0L) it.startTimeMillis else Long.MIN_VALUE }
+            .groupBy { it.dateLabel.ifBlank { "已结束" } }
+            .entries
+            .sortedByDescending { entry ->
+                entry.value.maxOfOrNull { it.startTimeMillis } ?: Long.MIN_VALUE
+            }
 
         return buildList {
             if (live.isNotEmpty()) add(MatchSection("进行中", live))
             upcoming.forEach { (dateLabel, list) ->
                 add(MatchSection(dateLabel, list.sortedBy { it.startTimeMillis }))
             }
-            if (finished.isNotEmpty()) add(MatchSection("已结束", finished))
+            finishedGroups.forEach { (dateLabel, list) ->
+                add(
+                    MatchSection(
+                        title = "${dateLabel} · 已结束",
+                        matches = list.sortedByDescending { it.startTimeMillis },
+                    ),
+                )
+            }
         }
     }
 

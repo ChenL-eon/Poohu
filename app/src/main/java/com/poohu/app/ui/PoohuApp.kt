@@ -14,14 +14,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.poohu.app.ui.about.AboutRoute
 import com.poohu.app.ui.games.GamesRoute
 import com.poohu.app.ui.home.HomeRoute
 import com.poohu.app.ui.login.LoginRoute
+import com.poohu.app.ui.matchdetail.MatchDetailRoute
 import com.poohu.app.ui.navigation.PoohuRoutes
 import com.poohu.app.ui.navigation.TopLevelDestination
 import com.poohu.app.ui.profile.ProfileRoute
@@ -92,7 +95,27 @@ fun PoohuApp() {
                 .padding(innerPadding),
         ) {
             composable(TopLevelDestination.HOME.route) { HomeRoute() }
-            composable(TopLevelDestination.GAMES.route) { GamesRoute() }
+            composable(
+                route = TopLevelDestination.GAMES.route,
+            ) {
+                GamesRoute(
+                    onOpenDetail = { url -> navController.navigate(PoohuRoutes.matchDetail(url)) },
+                )
+            }
+            composable(
+                route = PoohuRoutes.MATCH_DETAIL,
+                arguments = listOf(
+                    navArgument("url") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                ),
+            ) { entry ->
+                MatchDetailRoute(
+                    url = entry.arguments?.getString("url").orEmpty(),
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(TopLevelDestination.PROFILE.route) {
                 ProfileRoute(
                     onNavigateToSettings = { navController.navigate(PoohuRoutes.SETTINGS) },

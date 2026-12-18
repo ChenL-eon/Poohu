@@ -133,8 +133,9 @@ class HupuMatchRepository : MatchRepository {
     private companion object {
         const val COMMON_BUSINESS_ID = "commonhotsports"
         const val COMMON_CACHE_MILLIS = 60_000L
-        const val PAST_DAYS = 2L
-        const val FUTURE_DAYS = 7L
+        /** 展示接口返回的全部赛程（通常是当前月份），窗口放宽到前后一个月 */
+        const val PAST_DAYS = 31L
+        const val FUTURE_DAYS = 31L
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Poohu/1.0) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
 

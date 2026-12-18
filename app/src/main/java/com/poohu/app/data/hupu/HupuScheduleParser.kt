@@ -25,6 +25,7 @@ data class HupuRawMatch(
     val awayScore: String?,
     val homeLogo: String? = null,
     val awayLogo: String? = null,
+    val detailUrl: String? = null,
 )
 
 /**
@@ -66,6 +67,14 @@ object HupuScheduleParser {
         if (teams.isEmpty()) return null
 
         val intro = item.optString("matchIntroduction").trim()
+        val scoreItemKey = item.optJSONObject("scoreItemKey")
+        val outBizType = scoreItemKey?.optString("outBizType")?.trim().orEmpty()
+        val outBizNo = scoreItemKey?.optString("outBizNo")?.trim().orEmpty()
+        val detailUrl = if (outBizType.isNotEmpty() && outBizNo.isNotEmpty()) {
+            HupuUrls.detailUrl(outBizType, outBizNo)
+        } else {
+            null
+        }
         return HupuRawMatch(
             id = id,
             league = intro,
@@ -80,6 +89,7 @@ object HupuScheduleParser {
             awayScore = teams.getOrNull(1).scoreOrNull(),
             homeLogo = HupuUrls.imageUrl(teams.getOrNull(0)?.optString("memberLogo")),
             awayLogo = HupuUrls.imageUrl(teams.getOrNull(1)?.optString("memberLogo")),
+            detailUrl = detailUrl,
         )
     }
 
@@ -125,6 +135,7 @@ object HupuScheduleParser {
             phase = if (status == MatchStatus.LIVE) raw.statusDesc else null,
             venue = null,
             startTimeMillis = raw.startTimeMillis,
+            detailUrl = raw.detailUrl,
         )
     }
 
