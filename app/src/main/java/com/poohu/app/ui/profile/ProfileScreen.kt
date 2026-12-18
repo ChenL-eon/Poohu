@@ -1,7 +1,6 @@
 package com.poohu.app.ui.profile
 
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,18 +39,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.poohu.app.data.model.UserProfile
-import com.poohu.app.ui.components.EmptyState
-import com.poohu.app.ui.components.InitialAvatar
-import com.poohu.app.ui.components.LoadingState
 
 private data class ProfileMenuItem(
     val title: String,
@@ -116,47 +109,42 @@ fun ProfileScreen(
         )
     }
 
-    when {
-        uiState.isLoading -> LoadingState(modifier)
-        uiState.profile == null -> EmptyState("资料加载失败", modifier)
-        else -> {
-            val profile = uiState.profile
-            LazyColumn(
-                modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item {
-                    AccountCard(
-                        isLoggedIn = uiState.isLoggedIn,
-                        onLoginClick = onNavigateToLogin,
-                        onLogoutClick = { showLogoutDialog = true },
-                    )
-                }
-                item { ProfileHeaderCard(profile) }
-                item { StatsCard(profile) }
-                item {
-                    MenuCard(
-                        onItemClick = { item ->
-                            when (item.title) {
-                                "设置" -> onNavigateToSettings()
-                                "关于 Poohu" -> onNavigateToAbout()
-                                else -> Toast.makeText(context, "「${item.title}」功能开发中", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                    )
-                }
-                item {
-                    Text(
-                        text = "资料为假数据演示（FakeUserRepository）· 登录态仅加密保存在本机",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                    )
-                }
-            }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            AccountCard(
+                isLoggedIn = uiState.isLoggedIn,
+                onLoginClick = onNavigateToLogin,
+                onLogoutClick = { showLogoutDialog = true },
+            )
+        }
+        item {
+            MenuCard(
+                onItemClick = { item ->
+                    when (item.title) {
+                        "设置" -> onNavigateToSettings()
+                        "关于 Poohu" -> onNavigateToAbout()
+                        else -> Toast.makeText(context, "「${item.title}」功能开发中", Toast.LENGTH_SHORT).show()
+                    }
+                },
+            )
+        }
+        item {
+            Text(
+                text = if (uiState.isLoggedIn) {
+                    "已连接虎扑账号 · 个人资料与帖子数据待接入真实接口"
+                } else {
+                    "登录虎扑后可参与评分、评论等互动 · 个人资料待接入真实接口"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+            )
         }
     }
 }
@@ -202,100 +190,6 @@ private fun AccountCard(
                 Button(onClick = onLoginClick) { Text("登录虎扑") }
             }
         }
-    }
-}
-
-@Composable
-private fun ProfileHeaderCard(profile: UserProfile) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 1.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InitialAvatar(name = profile.nickname, size = 60.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = profile.nickname,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Lv.${profile.level}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "虎扑 ID：${profile.hupuId} · 加入 ${profile.joinedDays} 天",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = profile.signature,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatsCard(profile: UserProfile) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 1.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StatItem(label = "关注", value = profile.following, modifier = Modifier.weight(1f))
-            StatItem(label = "粉丝", value = profile.followers, modifier = Modifier.weight(1f))
-            StatItem(label = "发帖", value = profile.postCount, modifier = Modifier.weight(1f))
-            StatItem(label = "回复", value = profile.replyCount, modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun StatItem(label: String, value: Int, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = value.toString(),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

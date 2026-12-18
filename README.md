@@ -5,13 +5,13 @@
 ## 现状
 
 - 原生 Kotlin + Jetpack Compose（Material 3），单模块 `:app`
-- 三个一级页面：**首页**（信息流 + 分类筛选 + 下拉刷新，演示数据）、**比赛**（**虎扑真实赛程**：NBA / CBA / 英超 / 世界杯等，按状态和日期分组 + 球类筛选 + 下拉刷新；接口不可用时自动回退演示数据并提示）、**我的**（虎扑登录入口 + 资料卡 + 数据统计 + 菜单）
+- 三个一级页面：**首页**（信息流 + 分类筛选 + 下拉刷新，演示数据）、**比赛**（**虎扑真实赛程**：NBA / CBA / 英超 / 世界杯等，按状态和日期分组 + 球类筛选 + 下拉刷新；接口不可用时自动回退演示数据并提示）、**我的**（虎扑登录状态卡片 + 菜单；不再展示假用户资料）
 - **登录虎扑**（我的 → 登录虎扑，二级路由）：内嵌虎扑官方 passport 登录页（WebView，只允许 hupu.com / hoopchina.com.cn 的 https 页面），登录成功后自动检测 `ua` Cookie，用 AndroidKeyStore 的 AES/GCM 加密后保存在本机；可在我的页退出登录并清除 Cookie
 - **设置页**（我的 → 设置，二级路由）：主题模式（跟随系统/浅色/深色）、列表是否显示帖子摘要、清除缓存、关于
 - **关于页**（二级路由）：品牌信息、版本号、开源地址、更新日志入口、开源许可（GPL-3.0）、参考项目、声明，以及**检查更新**（请求 GitHub Releases 公开接口，对比版本号，有新版弹窗提示并可跳转浏览器下载 APK，已是最新/失败有对应提示）
 - 设置通过 DataStore Preferences 持久化：主题切换即时生效（含状态栏图标颜色），摘要开关实时作用于首页卡片
 - 登录和赛程接口依赖 `INTERNET` 权限（同时用于检查更新访问 GitHub Releases）
-- 首页与个人资料仍使用 `data/fake/` 下的假 Repository；比赛页已接入虎扑公开赛程接口 `match-api.hupu.com`
+- 首页与赛程兜底仍使用 `data/fake/` 下的假 Repository；比赛页已接入虎扑公开赛程接口 `match-api.hupu.com`；个人资料接口尚未接入，我的页仅显示真实登录状态
 
 ## 目录结构
 
@@ -27,7 +27,7 @@ app/src/main/java/com/poohu/app/
 │   ├── update/                # AppUpdate + 版本号比较器
 │   ├── hupu/                  # HupuUrls / HupuCookieSession / SecureCookieStore / HupuScheduleParser
 │   ├── remote/                # HupuMatchRepository（真实赛程）、GitHubUpdateRepository（检查更新）
-│   └── fake/                  # 假数据实现 + 示例数据（首页、个人资料、赛程兜底）
+│   └── fake/                  # 假数据实现 + 示例数据（首页、赛程兜底）
 └── ui/
     ├── PoohuApp.kt            # Scaffold + 底部导航 + NavHost
     ├── navigation/            # 路由定义
