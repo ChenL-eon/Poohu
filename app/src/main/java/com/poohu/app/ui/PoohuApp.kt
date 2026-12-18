@@ -1,7 +1,19 @@
 package com.poohu.app.ui
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,8 +34,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -65,11 +79,20 @@ fun PoohuApp() {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                // 底部导航切换及页面跳转不做默认淡入淡出，避免新旧页面叠加产生残影
-                enterTransition = { EnterTransition.None },
-                exitTransition = { ExitTransition.None },
-                popEnterTransition = { EnterTransition.None },
-                popExitTransition = { ExitTransition.None },
+                // 一级页面左右滑动切换，二级页面右侧推入、返回时反向退出；
+                // 新旧页面整屏错开、不同时叠加，避免透明背景下出现残影
+                enterTransition = { pageEnterTransition() },
+                exitTransition = { pageExitTransition() },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        animationSpec = tween(PAGE_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) { fullWidth -> -fullWidth }
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        animationSpec = tween(PAGE_DURATION_MS, easing = FastOutSlowInEasing),
+                    ) { fullWidth -> fullWidth }
+                },
             ) {
             composable(TopLevelDestination.HOME.route) { HomeRoute() }
             composable(
@@ -150,10 +173,18 @@ fun PoohuApp() {
                 AboutRoute(onBack = { navController.popBackStack() })
             }
         }
-            if (isTopLevel) {
+            AnimatedVisibility(
+                visible = isTopLevel,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(
+                    animationSpec = tween(NAV_BAR_DURATION_MS, easing = FastOutSlowInEasing),
+                ) { fullHeight -> fullHeight } + fadeIn(tween(NAV_BAR_DURATION_MS)),
+                exit = slideOutVertically(
+                    animationSpec = tween(NAV_BAR_DURATION_MS, easing = FastOutSlowInEasing),
+                ) { fullHeight -> fullHeight } + fadeOut(tween(NAV_BAR_DURATION_MS)),
+            ) {
                 FloatingNavigationBar(
                     currentRoute = currentRoute,
-                    modifier = Modifier.align(Alignment.BottomCenter),
                     onSelect = { destination ->
                         navController.navigate(destination.route) {
                             // 始终回到起始页再切 tab，避免返回栈无限堆叠
@@ -169,6 +200,41 @@ fun PoohuApp() {
         }
     }
 }
+
+private const val PAGE_DURATION_MS = 260
+private const val NAV_BAR_DURATION_MS = 220
+
+/** 当前页面在底部导航中的位置，用于决定切换方向；非一级页面返回 null。 */
+private fun tabIndex(entry: NavBackStackEntry): Int? {
+    val route = entry.destination.route
+    return TopLevelDestination.entries.firstOrNull { it.route == route }?.ordinal
+}
+
+/** 一级页按 tab 顺序左右滑入；二级页统一从右侧推入。 */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnterTransition() =
+    slideInHorizontally(
+        animationSpec = tween(PAGE_DURATION_MS, easing = FastOutSlowInEasing),
+    ) { fullWidth ->
+        val fromTab = tabIndex(initialState)
+        val toTab = tabIndex(targetState)
+        when {
+            fromTab != null && toTab != null && toTab < fromTab -> -fullWidth
+            else -> fullWidth
+        }
+    }
+
+/** 一级页按 tab 顺序向相反方向滑出；二级页推入时旧页面向左移出。 */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pageExitTransition() =
+    slideOutHorizontally(
+        animationSpec = tween(PAGE_DURATION_MS, easing = FastOutSlowInEasing),
+    ) { fullWidth ->
+        val fromTab = tabIndex(initialState)
+        val toTab = tabIndex(targetState)
+        when {
+            fromTab != null && toTab != null && toTab < fromTab -> fullWidth
+            else -> -fullWidth
+        }
+    }
 
 @Composable
 private fun FloatingNavigationBar(
@@ -196,19 +262,37 @@ private fun FloatingNavigationBar(
             ) {
                 TopLevelDestination.entries.forEach { destination ->
                     val selected = currentRoute == destination.route
-                    Surface(
-                        onClick = { if (!selected) onSelect(destination) },
-                        shape = RoundedCornerShape(24.dp),
-                        color = if (selected) {
+                    val containerColor by animateColorAsState(
+                        targetValue = if (selected) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
                             Color.Transparent
                         },
-                        contentColor = if (selected) {
+                        animationSpec = tween(NAV_BAR_DURATION_MS),
+                        label = "navItemContainer",
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (selected) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                        animationSpec = tween(NAV_BAR_DURATION_MS),
+                        label = "navItemContent",
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                        label = "navItemIconScale",
+                    )
+                    Surface(
+                        onClick = { if (!selected) onSelect(destination) },
+                        shape = RoundedCornerShape(24.dp),
+                        color = containerColor,
+                        contentColor = contentColor,
                         modifier = Modifier.height(46.dp),
                     ) {
                         Row(
@@ -219,7 +303,12 @@ private fun FloatingNavigationBar(
                             Icon(
                                 imageVector = destination.icon,
                                 contentDescription = destination.label,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    },
                             )
                             Text(
                                 text = destination.label,
