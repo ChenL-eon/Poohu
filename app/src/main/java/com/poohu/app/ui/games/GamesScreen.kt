@@ -30,8 +30,11 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,7 +80,6 @@ fun GamesRoute(
         uiState = uiState,
         onSportSelected = viewModel::selectSport,
         onCompetitionSelected = viewModel::selectCompetition,
-        onTimeFilterSelected = viewModel::selectTimeFilter,
         onMatchClick = { match ->
             match.detailUrl?.takeIf { it.isNotBlank() }?.let(onOpenDetail)
         },
@@ -91,7 +93,6 @@ fun GamesScreen(
     uiState: GamesUiState,
     onSportSelected: (Sport?) -> Unit,
     onCompetitionSelected: (String?) -> Unit,
-    onTimeFilterSelected: (MatchTimeFilter) -> Unit,
     onMatchClick: (Match) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -101,8 +102,15 @@ fun GamesScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    LaunchedEffect(uiState.selectedTimeFilter) {
-        listState.scrollToItem(0)
+    // 仅首次进入 / 切换筛选后定位到「今天」；从详情返回时保留原来的滚动位置
+    val filterKey = "${uiState.selectedSport?.name.orEmpty()}|${uiState.selectedCompetition.orEmpty()}"
+    var anchoredFilterKey by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(uiState.sections, filterKey) {
+        if (uiState.sections.isNotEmpty() && anchoredFilterKey != filterKey) {
+            anchoredFilterKey = filterKey
+            val todayIndex = todaySectionItemIndex(uiState.sections)
+            listState.scrollToItem(todayIndex.coerceAtLeast(0))
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -133,11 +141,6 @@ fun GamesScreen(
                 onSelected = onCompetitionSelected,
             )
         }
-
-        TimeFilterRow(
-            selected = uiState.selectedTimeFilter,
-            onSelected = onTimeFilterSelected,
-        )
 
         if (uiState.isDemoData) {
             DemoDataBanner(
@@ -178,21 +181,13 @@ fun GamesScreen(
                 }
             }
 
-            if (!uiState.isLoading && uiState.sections.isNotEmpty() &&
-                uiState.selectedTimeFilter != MatchTimeFilter.FINISHED
-            ) {
+            if (!uiState.isLoading && uiState.sections.isNotEmpty()) {
                 TodayLocateButton(
                     onClick = {
-                        val sectionIndex = uiState.sections.indexOfFirst {
-                            it.title == "今天" || it.title.startsWith("今天 ·")
-                        }
-                        if (sectionIndex < 0) {
+                        val itemIndex = todaySectionItemIndex(uiState.sections)
+                        if (itemIndex < 0) {
                             Toast.makeText(context, "今天暂无赛程", Toast.LENGTH_SHORT).show()
                         } else {
-                            var itemIndex = 0
-                            repeat(sectionIndex) { index ->
-                                itemIndex += 1 + uiState.sections[index].matches.size
-                            }
                             scope.launch { listState.animateScrollToItem(itemIndex) }
                         }
                     },
@@ -280,26 +275,17 @@ private fun SportRow(
     }
 }
 
-@Composable
-private fun TimeFilterRow(
-    selected: MatchTimeFilter,
-    onSelected: (MatchTimeFilter) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        MatchTimeFilter.entries.forEach { filter ->
-            SelectableChip(
-                text = filter.label,
-                selected = filter == selected,
-                onClick = { onSelected(filter) },
-            )
-        }
+/** 「今天」分组在 LazyColumn 中的 item 下标（每个分组包含 1 个标题 + N 张卡片）。 */
+private fun todaySectionItemIndex(sections: List<MatchSection>): Int {
+    val sectionIndex = sections.indexOfFirst {
+        it.title == "今天" || it.title.startsWith("今天 ·")
     }
+    if (sectionIndex < 0) return -1
+    var itemIndex = 0
+    repeat(sectionIndex) { index ->
+        itemIndex += 1 + sections[index].matches.size
+    }
+    return itemIndex
 }
 
 @Composable

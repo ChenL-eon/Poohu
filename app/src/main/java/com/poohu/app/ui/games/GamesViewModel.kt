@@ -23,13 +23,6 @@ data class MatchSection(
     val matches: List<Match>,
 )
 
-/** 时间范围筛选：全部 / 未结束（进行中 + 未来）/ 往期（已结束）。 */
-enum class MatchTimeFilter(val label: String) {
-    ALL("全部"),
-    ACTIVE("未结束"),
-    FINISHED("往期"),
-}
-
 data class GamesUiState(
     val isLoading: Boolean = true,
     /** null 表示「全部」 */
@@ -38,7 +31,6 @@ data class GamesUiState(
     val competitions: List<String> = emptyList(),
     /** null 表示该运动项目下「全部赛事」 */
     val selectedCompetition: String? = null,
-    val selectedTimeFilter: MatchTimeFilter = MatchTimeFilter.ALL,
     val sections: List<MatchSection> = emptyList(),
     val isRefreshing: Boolean = false,
     /** 真实赛程不可用、当前展示的是 FakeMatchRepository 演示数据 */
@@ -73,7 +65,6 @@ class GamesViewModel(
                     allMatches,
                     sport,
                     null,
-                    state.selectedTimeFilter,
                 ),
             )
         }
@@ -88,22 +79,6 @@ class GamesViewModel(
                     allMatches,
                     state.selectedSport,
                     competition,
-                    state.selectedTimeFilter,
-                ),
-            )
-        }
-    }
-
-    fun selectTimeFilter(filter: MatchTimeFilter) {
-        if (_uiState.value.selectedTimeFilter == filter) return
-        _uiState.update { state ->
-            state.copy(
-                selectedTimeFilter = filter,
-                sections = buildSections(
-                    allMatches,
-                    state.selectedSport,
-                    state.selectedCompetition,
-                    filter,
                 ),
             )
         }
@@ -125,7 +100,7 @@ class GamesViewModel(
                         errorMessage = null,
                         competitions = competitions,
                         selectedCompetition = competition,
-                        sections = buildSections(matches, state.selectedSport, competition, state.selectedTimeFilter),
+                        sections = buildSections(matches, state.selectedSport, competition),
                     )
                 }
             } catch (e: CancellationException) {
@@ -162,7 +137,7 @@ class GamesViewModel(
                         isDemoData = false,
                         competitions = competitions,
                         selectedCompetition = competition,
-                        sections = buildSections(matches, state.selectedSport, competition, state.selectedTimeFilter),
+                        sections = buildSections(matches, state.selectedSport, competition),
                     )
                 }
             } catch (e: CancellationException) {
@@ -180,7 +155,7 @@ class GamesViewModel(
                         errorMessage = "真实赛程加载失败，已显示演示数据",
                         competitions = competitions,
                         selectedCompetition = competition,
-                        sections = buildSections(demo, state.selectedSport, competition, state.selectedTimeFilter),
+                        sections = buildSections(demo, state.selectedSport, competition),
                     )
                 }
             }
@@ -201,55 +176,44 @@ class GamesViewModel(
     }
 
     /**
-     * 分组顺序：进行中 → 未开始（按日期分组，组内按开赛时间）→ 已结束（最近的排前面）。
+     * 按日期从早到晚排列：往期比赛在上方，今天居中，未来赛程在下方；
+     * 同一天内进行中优先，其次按开赛时间排序。页面首次加载会直接定位到「今天」。
      */
     private fun buildSections(
         matches: List<Match>,
         sport: Sport?,
         competition: String?,
-        timeFilter: MatchTimeFilter,
     ): List<MatchSection> {
         val filtered = matches.asSequence()
             .filter { sport == null || it.sport == sport }
             .filter { competition == null || it.competition.ifBlank { "其他" } == competition }
-            .filter {
-                when (timeFilter) {
-                    MatchTimeFilter.ALL -> true
-                    MatchTimeFilter.ACTIVE -> it.status != MatchStatus.FINISHED
-                    MatchTimeFilter.FINISHED -> it.status == MatchStatus.FINISHED
-                }
-            }
             .toList()
-        val live = filtered.filter { it.status == MatchStatus.LIVE }.sortedBy { it.startTimeMillis }
-        val upcomingGroups = filtered
-            .filter { it.status == MatchStatus.UPCOMING }
-            .groupBy { it.dateLabel }
+        val dateGroups = filtered
+            .groupBy { it.dateLabel.ifBlank { "日期待定" } }
             .entries
             .sortedBy { entry ->
                 entry.value.minOfOrNull { it.startTimeMillis } ?: Long.MAX_VALUE
             }
-        val finishedGroups = filtered
-            .filter { it.status == MatchStatus.FINISHED }
-            .groupBy { it.dateLabel.ifBlank { "已结束" } }
-            .entries
-            .sortedByDescending { entry ->
-                entry.value.maxOfOrNull { it.startTimeMillis } ?: Long.MIN_VALUE
+        return dateGroups.map { (dateLabel, list) ->
+            val allFinished = list.all { it.status == MatchStatus.FINISHED }
+            val title = if (allFinished && dateLabel != "今天" && dateLabel != "日期待定") {
+                "$dateLabel · 已结束"
+            } else {
+                dateLabel
             }
-
-        return buildList {
-            if (live.isNotEmpty()) add(MatchSection("进行中", live))
-            upcomingGroups.forEach { (dateLabel, list) ->
-                add(MatchSection(dateLabel, list.sortedBy { it.startTimeMillis }))
-            }
-            finishedGroups.forEach { (dateLabel, list) ->
-                add(
-                    MatchSection(
-                        title = "${dateLabel} · 已结束",
-                        matches = list.sortedByDescending { it.startTimeMillis },
-                    ),
-                )
-            }
+            MatchSection(
+                title = title,
+                matches = list.sortedWith(
+                    compareBy<Match>({ statusOrder(it.status) }, { it.startTimeMillis }),
+                ),
+            )
         }
+    }
+
+    private fun statusOrder(status: MatchStatus): Int = when (status) {
+        MatchStatus.LIVE -> 0
+        MatchStatus.UPCOMING -> 1
+        MatchStatus.FINISHED -> 2
     }
 
     companion object {
