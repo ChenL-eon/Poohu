@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +54,7 @@ import com.poohu.app.data.model.Team
 import com.poohu.app.ui.components.EmptyState
 import com.poohu.app.ui.components.LoadingState
 import com.poohu.app.ui.components.SelectableChip
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 @Composable
@@ -89,6 +92,9 @@ fun GamesScreen(
 ) {
     val today = remember { LocalDate.now() }
     val dateText = remember(today) { "${today.monthValue}月${today.dayOfMonth}日 · 虎扑赛程" }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -125,35 +131,82 @@ fun GamesScreen(
             )
         }
 
-        PullToRefreshBox(
-            isRefreshing = uiState.isRefreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            when {
-                uiState.isLoading -> LoadingState()
-                uiState.sections.isEmpty() -> EmptyState("暂时没有比赛")
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    uiState.sections.forEach { section ->
-                        item(key = "header-${section.title}") {
-                            SectionHeader(title = section.title, count = section.matches.size)
-                        }
-                        items(
-                            count = section.matches.size,
-                            key = { index -> section.matches[index].id },
-                        ) { index ->
-                            MatchCard(
-                                match = section.matches[index],
-                                onClick = { onMatchClick(section.matches[index]) },
-                            )
+        Box(modifier = Modifier.fillMaxSize()) {
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                when {
+                    uiState.isLoading -> LoadingState()
+                    uiState.sections.isEmpty() -> EmptyState("暂时没有比赛")
+                    else -> LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 88.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        uiState.sections.forEach { section ->
+                            item(key = "header-${section.title}") {
+                                SectionHeader(title = section.title, count = section.matches.size)
+                            }
+                            items(
+                                count = section.matches.size,
+                                key = { index -> section.matches[index].id },
+                            ) { index ->
+                                MatchCard(
+                                    match = section.matches[index],
+                                    onClick = { onMatchClick(section.matches[index]) },
+                                )
+                            }
                         }
                     }
                 }
             }
+
+            if (!uiState.isLoading && uiState.sections.isNotEmpty()) {
+                TodayLocateButton(
+                    onClick = {
+                        val sectionIndex = uiState.sections.indexOfFirst {
+                            it.title == "今天" || it.title.startsWith("今天 ·")
+                        }
+                        if (sectionIndex < 0) {
+                            Toast.makeText(context, "今天暂无赛程", Toast.LENGTH_SHORT).show()
+                        } else {
+                            var itemIndex = 0
+                            repeat(sectionIndex) { index ->
+                                itemIndex += 1 + uiState.sections[index].matches.size
+                            }
+                            scope.launch { listState.animateScrollToItem(itemIndex) }
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayLocateButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shadowElevation = 6.dp,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = "今天",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.ExtraBold,
+            )
         }
     }
 }
