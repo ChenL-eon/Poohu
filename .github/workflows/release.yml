@@ -42,4 +42,10 @@ jobs:
       - name: 建 Release 并挂包
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$REL_TAG" --generate-notes "Poohu-$REL_TAG.apk"
+        run: |
+          VERSION="${REL_TAG#v}"
+          gh release create "$REL_TAG" \
+            --title "Poohu ${VERSION%*-preview} 预览版" \
+            --generate-notes \
+            --prerelease \
+            "Poohu-$REL_TAG.apk"
