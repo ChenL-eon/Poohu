@@ -70,8 +70,14 @@ fun LoginRoute(
     }
 
     fun tryCapture() {
+        if (viewModel.captureLogin()) reportSuccess()
+    }
+
+    fun manualCapture() {
         if (viewModel.captureLogin()) {
             reportSuccess()
+        } else {
+            Toast.makeText(context, "未检测到登录状态，请先完成登录", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -119,7 +125,7 @@ fun LoginRoute(
                         )
                     }
                     Spacer(Modifier.width(4.dp))
-                    TextButton(onClick = { tryCapture() }, enabled = !saved) {
+                    TextButton(onClick = { manualCapture() }, enabled = !saved) {
                         Text("完成登录")
                     }
                 }
