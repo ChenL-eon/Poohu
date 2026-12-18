@@ -67,10 +67,17 @@ import java.time.LocalDate
 @Composable
 fun GamesRoute(
     onOpenDetail: (Match) -> Unit,
+    pendingFilter: GamesFilter? = null,
+    onFilterConsumed: () -> Unit = {},
     viewModel: GamesViewModel = viewModel(factory = GamesViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    LaunchedEffect(pendingFilter) {
+        val filter = pendingFilter ?: return@LaunchedEffect
+        viewModel.applyFilter(filter)
+        onFilterConsumed()
+    }
     LaunchedEffect(uiState.errorMessage) {
         val message = uiState.errorMessage ?: return@LaunchedEffect
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -103,7 +110,7 @@ fun GamesScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     // 仅首次进入 / 切换筛选后定位到「今天」；从详情返回时保留原来的滚动位置
-    val filterKey = "${uiState.selectedSport?.name.orEmpty()}|${uiState.selectedCompetition.orEmpty()}"
+    val filterKey = "${uiState.selectedSport?.name.orEmpty()}|${uiState.selectedCompetition.orEmpty()}|${uiState.anchorRequestId}"
     var anchoredFilterKey by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(uiState.sections, filterKey) {
         if (uiState.sections.isNotEmpty() && anchoredFilterKey != filterKey) {

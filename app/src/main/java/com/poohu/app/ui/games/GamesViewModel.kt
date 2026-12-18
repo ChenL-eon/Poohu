@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.poohu.app.data.model.HomeTab
 import com.poohu.app.data.model.Match
 import com.poohu.app.data.model.MatchStatus
 import com.poohu.app.data.model.Sport
@@ -23,6 +24,12 @@ data class MatchSection(
     val matches: List<Match>,
 )
 
+/** 从首页「更多比赛」跳转比赛页时带入的筛选条件。 */
+data class GamesFilter(
+    val sport: Sport?,
+    val competition: String?,
+)
+
 data class GamesUiState(
     val isLoading: Boolean = true,
     /** null 表示「全部」 */
@@ -36,6 +43,8 @@ data class GamesUiState(
     /** 真实赛程不可用、当前展示的是 FakeMatchRepository 演示数据 */
     val isDemoData: Boolean = false,
     val errorMessage: String? = null,
+    /** 每次由外部筛选跳入时递增，用于让列表重新定位到今天 */
+    val anchorRequestId: Int = 0,
 )
 
 class GamesViewModel(
@@ -80,6 +89,26 @@ class GamesViewModel(
                     state.selectedSport,
                     competition,
                 ),
+            )
+        }
+    }
+
+    /** 应用首页带入的运动项目 / 赛事筛选，数据未加载完成时会在加载完成后自动生效。 */
+    fun applyFilter(filter: GamesFilter) {
+        _uiState.update { state ->
+            val targetCompetition = filter.competition?.takeIf { it.isNotBlank() }
+            val competitions = competitionsOf(allMatches, filter.sport)
+                .ifEmpty { state.competitions.takeIf { state.selectedSport == filter.sport }.orEmpty() }
+            state.copy(
+                selectedSport = filter.sport,
+                competitions = competitions,
+                selectedCompetition = targetCompetition,
+                sections = if (allMatches.isEmpty()) {
+                    state.sections
+                } else {
+                    buildSections(allMatches, filter.sport, targetCompetition)
+                },
+                anchorRequestId = state.anchorRequestId + 1,
             )
         }
     }
@@ -220,6 +249,14 @@ class GamesViewModel(
         private val COMPETITION_ORDER = listOf(
             "NBA", "CBA", "WNBA", "英超", "世界杯", "中超", "西甲", "意甲", "德甲", "法甲", "欧冠",
         )
+
+        /** 首页各分区对应的比赛页筛选：NBA / CBA 精确到联赛，足球看全部足球赛事。 */
+        fun forHomeTab(tab: HomeTab): GamesFilter? = when (tab) {
+            HomeTab.NBA -> GamesFilter(Sport.BASKETBALL, "NBA")
+            HomeTab.CBA -> GamesFilter(Sport.BASKETBALL, "CBA")
+            HomeTab.FOOTBALL -> GamesFilter(Sport.FOOTBALL, null)
+            else -> null
+        }
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

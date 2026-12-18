@@ -64,7 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.poohu.app.data.hupu.HupuScheduleParser
 import com.poohu.app.data.hupu.HupuUrls
 import com.poohu.app.data.model.HomeTab
 import com.poohu.app.data.model.Match
@@ -85,12 +84,12 @@ import kotlinx.coroutines.flow.collectLatest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.abs
 
 @Composable
 fun HomeRoute(
     onOpenThread: (String, String) -> Unit,
     onOpenMatch: (Match) -> Unit,
+    onMoreMatches: (HomeTab) -> Unit,
     homeActionEvents: SharedFlow<Unit>,
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
@@ -109,6 +108,7 @@ fun HomeRoute(
         onPostClick = { post -> onOpenThread(post.id.toString(), post.title) },
         onAuthorNeeded = viewModel::requestAuthor,
         onMatchClick = onOpenMatch,
+        onMoreMatches = onMoreMatches,
     )
 }
 
@@ -128,6 +128,7 @@ fun HomeScreen(
     onPostClick: (Post) -> Unit,
     onAuthorNeeded: (Long) -> Unit,
     onMatchClick: (Match) -> Unit,
+    onMoreMatches: (HomeTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -199,6 +200,7 @@ fun HomeScreen(
                     onPostClick = onPostClick,
                     onAuthorNeeded = onAuthorNeeded,
                     onMatchClick = onMatchClick,
+                    onMoreMatches = onMoreMatches,
                     onRetry = onRetry,
                 )
                 uiState.errorMessage != null && uiState.posts.isEmpty() -> HomeErrorState(
@@ -212,6 +214,7 @@ fun HomeScreen(
                     onPostClick = onPostClick,
                     onAuthorNeeded = onAuthorNeeded,
                     onMatchClick = onMatchClick,
+                    onMoreMatches = onMoreMatches,
                     onRetry = onRetry,
                 )
             }
@@ -237,6 +240,7 @@ private fun HomeContentList(
     onPostClick: (Post) -> Unit,
     onAuthorNeeded: (Long) -> Unit,
     onMatchClick: (Match) -> Unit,
+    onMoreMatches: (HomeTab) -> Unit,
     onRetry: () -> Unit,
 ) {
     val tab = uiState.selectedTab
@@ -253,6 +257,7 @@ private fun HomeContentList(
                     matches = uiState.matches,
                     errorMessage = uiState.matchesError,
                     onMatchClick = onMatchClick,
+                    onMoreMatches = { onMoreMatches(tab) },
                 )
             }
             item(key = "news_header") {
@@ -302,37 +307,35 @@ private fun HomeContentList(
     }
 }
 
-private data class HomeMatchDay(
-    val epochDay: Long,
-    val label: String,
-    val matches: List<Match>,
-)
-
-/** 按自然日给赛程分组（含往期、今天与未来），组内按开赛时间排序。 */
-private fun buildHomeMatchDays(matches: List<Match>, today: LocalDate): List<HomeMatchDay> {
+/** 首页赛程只展示今天（没有则最近一天）的比赛，往期与未来在底部「比赛」页查看。 */
+private fun selectHomeMatches(matches: List<Match>, today: LocalDate): List<Match> {
     if (matches.isEmpty()) return emptyList()
     val zone = ZoneId.systemDefault()
-    val grouped = LinkedHashMap<Long, MutableList<Match>>()
-    matches.forEach { match ->
-        val epochDay = if (match.startTimeMillis > 0L) {
-            Instant.ofEpochMilli(match.startTimeMillis).atZone(zone).toLocalDate().toEpochDay()
-        } else {
-            Long.MIN_VALUE
-        }
-        grouped.getOrPut(epochDay) { mutableListOf() }.add(match)
+    fun dayOf(match: Match): Long = if (match.startTimeMillis > 0L) {
+        Instant.ofEpochMilli(match.startTimeMillis).atZone(zone).toLocalDate().toEpochDay()
+    } else {
+        Long.MIN_VALUE
     }
-    return grouped.map { (epochDay, list) ->
-        val label = if (epochDay == Long.MIN_VALUE) {
-            "日期待定"
-        } else {
-            HupuScheduleParser.formatDateLabel(LocalDate.ofEpochDay(epochDay), today)
-        }
-        HomeMatchDay(
-            epochDay = epochDay,
-            label = label,
-            matches = list.sortedBy { it.startTimeMillis },
-        )
-    }.sortedBy { it.epochDay }
+    val todayEpochDay = today.toEpochDay()
+    val todayMatches = matches
+        .filter { dayOf(it) == todayEpochDay }
+        .sortedBy { it.startTimeMillis }
+    if (todayMatches.isNotEmpty()) return todayMatches.take(10)
+    val upcoming = matches
+        .filter { it.status == MatchStatus.UPCOMING && dayOf(it) >= todayEpochDay }
+        .sortedBy { it.startTimeMillis }
+    if (upcoming.isNotEmpty()) {
+        val nearestDay = dayOf(upcoming.first())
+        return upcoming.filter { dayOf(it) == nearestDay }.take(10)
+    }
+    val finished = matches
+        .filter { it.status == MatchStatus.FINISHED }
+        .sortedByDescending { it.startTimeMillis }
+    if (finished.isNotEmpty()) {
+        val nearestDay = dayOf(finished.first())
+        return finished.filter { dayOf(it) == nearestDay }.take(10)
+    }
+    return emptyList()
 }
 
 @Composable
@@ -341,24 +344,10 @@ private fun HomeMatchSection(
     matches: List<Match>,
     errorMessage: String?,
     onMatchClick: (Match) -> Unit,
+    onMoreMatches: () -> Unit,
 ) {
     val today = remember { LocalDate.now() }
-    val todayEpochDay = today.toEpochDay()
-    val days = remember(matches) { buildHomeMatchDays(matches, today) }
-    // 默认定位到今天；今天没有比赛时退到最接近今天的日期
-    var selectedEpochDay by rememberSaveable(tab) { mutableStateOf(todayEpochDay) }
-    val selectedDay = days.firstOrNull { it.epochDay == selectedEpochDay }
-        ?: days.minByOrNull { day ->
-            if (day.epochDay == Long.MIN_VALUE) Long.MAX_VALUE else abs(day.epochDay - selectedEpochDay)
-        }
-    val todayExists = days.any { it.epochDay == todayEpochDay }
-    val dateListState = rememberLazyListState()
-    val selectedIndex = days.indexOfFirst { it.epochDay == selectedDay?.epochDay }
-    LaunchedEffect(tab, days.isNotEmpty()) {
-        if (selectedIndex > 0) {
-            dateListState.scrollToItem((selectedIndex - 1).coerceAtLeast(0))
-        }
-    }
+    val displayMatches = remember(matches) { selectHomeMatches(matches, today) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -367,45 +356,27 @@ private fun HomeMatchSection(
         ) {
             SectionTitleRow(text = "${tab.label} 赛程")
             Spacer(Modifier.weight(1f))
-            if (todayExists && selectedDay != null && selectedDay.epochDay != todayEpochDay) {
-                Text(
-                    text = "回到今天",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable { selectedEpochDay = todayEpochDay }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
+            Text(
+                text = "更多比赛 ›",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onMoreMatches)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
         }
         Spacer(Modifier.height(8.dp))
         when {
             errorMessage != null && matches.isEmpty() -> MatchHintBox(errorMessage)
-            selectedDay == null -> MatchHintBox("暂无${tab.label}赛程")
-            else -> {
-                LazyRow(
-                    state = dateListState,
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(days, key = { it.epochDay }) { day ->
-                        SelectableChip(
-                            text = day.label,
-                            selected = day.epochDay == selectedDay.epochDay,
-                            onClick = { selectedEpochDay = day.epochDay },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(selectedDay.matches, key = { it.id }) { match ->
-                        HomeMatchCard(match = match, onClick = { onMatchClick(match) })
-                    }
+            displayMatches.isEmpty() -> MatchHintBox("暂无${tab.label}赛程")
+            else -> LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(displayMatches, key = { it.id }) { match ->
+                    HomeMatchCard(match = match, onClick = { onMatchClick(match) })
                 }
             }
         }

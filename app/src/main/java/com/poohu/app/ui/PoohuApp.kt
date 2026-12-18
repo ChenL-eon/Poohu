@@ -56,9 +56,12 @@ import androidx.navigation.navArgument
 import com.poohu.app.PoohuApplication
 import com.poohu.app.data.model.HistoryEntry
 import com.poohu.app.data.model.HistoryType
+import com.poohu.app.data.model.HomeTab
 import com.poohu.app.data.model.Match
 import com.poohu.app.ui.about.AboutRoute
+import com.poohu.app.ui.games.GamesFilter
 import com.poohu.app.ui.games.GamesRoute
+import com.poohu.app.ui.games.GamesViewModel
 import com.poohu.app.ui.home.HomeRoute
 import com.poohu.app.ui.login.LoginRoute
 import com.poohu.app.ui.matchdetail.MatchDetailRoute
@@ -151,6 +154,7 @@ fun PoohuApp() {
     val openHistoryCallback: (HistoryEntry) -> Unit = { entry -> openHistoryEntry(entry) }
     val homeActionEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     var lastHomeTapAt by remember { mutableStateOf(0L) }
+    var pendingGamesFilter by remember { mutableStateOf<GamesFilter?>(null) }
 
     fun navigateTopLevel(destination: TopLevelDestination) {
         navController.navigate(destination.route) {
@@ -192,13 +196,23 @@ fun PoohuApp() {
                 HomeRoute(
                     onOpenThread = openThreadCallback,
                     onOpenMatch = openMatchCallback,
+                    onMoreMatches = { tab: HomeTab ->
+                        GamesViewModel.forHomeTab(tab)?.let { filter ->
+                            pendingGamesFilter = filter
+                            navigateTopLevel(TopLevelDestination.GAMES)
+                        }
+                    },
                     homeActionEvents = homeActionEvents,
                 )
             }
             composable(
                 route = TopLevelDestination.GAMES.route,
             ) {
-                GamesRoute(onOpenDetail = openMatchCallback)
+                GamesRoute(
+                    onOpenDetail = openMatchCallback,
+                    pendingFilter = pendingGamesFilter,
+                    onFilterConsumed = { pendingGamesFilter = null },
+                )
             }
             composable(
                 route = PoohuRoutes.MATCH_DETAIL,
