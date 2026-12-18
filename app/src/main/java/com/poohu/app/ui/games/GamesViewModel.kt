@@ -17,11 +17,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** 比赛列表里的一个分组，例如「进行中」「明天」「已结束」。 */
+/** 比赛列表中一个分组，例如「进行中」「明天」「已结束」。 */
 data class MatchSection(
     val title: String,
     val matches: List<Match>,
 )
+
+/** 时间范围筛选：全部 / 未结束（进行中 + 未来）/ 往期（已结束）。 */
+enum class MatchTimeFilter(val label: String) {
+    ALL("全部"),
+    ACTIVE("未结束"),
+    FINISHED("往期"),
+}
 
 data class GamesUiState(
     val isLoading: Boolean = true,
@@ -31,6 +38,7 @@ data class GamesUiState(
     val competitions: List<String> = emptyList(),
     /** null 表示该运动项目下「全部赛事」 */
     val selectedCompetition: String? = null,
+    val selectedTimeFilter: MatchTimeFilter = MatchTimeFilter.ALL,
     val sections: List<MatchSection> = emptyList(),
     val isRefreshing: Boolean = false,
     /** 真实赛程不可用、当前展示的是 FakeMatchRepository 演示数据 */
@@ -61,7 +69,12 @@ class GamesViewModel(
                 selectedSport = sport,
                 competitions = competitions,
                 selectedCompetition = null,
-                sections = buildSections(allMatches, sport, null),
+                sections = buildSections(
+                    allMatches,
+                    sport,
+                    null,
+                    state.selectedTimeFilter,
+                ),
             )
         }
     }
@@ -71,7 +84,27 @@ class GamesViewModel(
         _uiState.update { state ->
             state.copy(
                 selectedCompetition = competition,
-                sections = buildSections(allMatches, state.selectedSport, competition),
+                sections = buildSections(
+                    allMatches,
+                    state.selectedSport,
+                    competition,
+                    state.selectedTimeFilter,
+                ),
+            )
+        }
+    }
+
+    fun selectTimeFilter(filter: MatchTimeFilter) {
+        if (_uiState.value.selectedTimeFilter == filter) return
+        _uiState.update { state ->
+            state.copy(
+                selectedTimeFilter = filter,
+                sections = buildSections(
+                    allMatches,
+                    state.selectedSport,
+                    state.selectedCompetition,
+                    filter,
+                ),
             )
         }
     }
@@ -92,7 +125,7 @@ class GamesViewModel(
                         errorMessage = null,
                         competitions = competitions,
                         selectedCompetition = competition,
-                        sections = buildSections(matches, state.selectedSport, competition),
+                        sections = buildSections(matches, state.selectedSport, competition, state.selectedTimeFilter),
                     )
                 }
             } catch (e: CancellationException) {
@@ -129,7 +162,7 @@ class GamesViewModel(
                         isDemoData = false,
                         competitions = competitions,
                         selectedCompetition = competition,
-                        sections = buildSections(matches, state.selectedSport, competition),
+                        sections = buildSections(matches, state.selectedSport, competition, state.selectedTimeFilter),
                     )
                 }
             } catch (e: CancellationException) {
@@ -147,7 +180,7 @@ class GamesViewModel(
                         errorMessage = "真实赛程加载失败，已显示演示数据",
                         competitions = competitions,
                         selectedCompetition = competition,
-                        sections = buildSections(demo, state.selectedSport, competition),
+                        sections = buildSections(demo, state.selectedSport, competition, state.selectedTimeFilter),
                     )
                 }
             }
@@ -174,10 +207,18 @@ class GamesViewModel(
         matches: List<Match>,
         sport: Sport?,
         competition: String?,
+        timeFilter: MatchTimeFilter,
     ): List<MatchSection> {
         val filtered = matches.asSequence()
             .filter { sport == null || it.sport == sport }
             .filter { competition == null || it.competition.ifBlank { "其他" } == competition }
+            .filter {
+                when (timeFilter) {
+                    MatchTimeFilter.ALL -> true
+                    MatchTimeFilter.ACTIVE -> it.status != MatchStatus.FINISHED
+                    MatchTimeFilter.FINISHED -> it.status == MatchStatus.FINISHED
+                }
+            }
             .toList()
         val live = filtered.filter { it.status == MatchStatus.LIVE }.sortedBy { it.startTimeMillis }
         val upcomingGroups = filtered

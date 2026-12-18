@@ -77,6 +77,7 @@ fun GamesRoute(
         uiState = uiState,
         onSportSelected = viewModel::selectSport,
         onCompetitionSelected = viewModel::selectCompetition,
+        onTimeFilterSelected = viewModel::selectTimeFilter,
         onMatchClick = { match ->
             match.detailUrl?.takeIf { it.isNotBlank() }?.let(onOpenDetail)
         },
@@ -90,6 +91,7 @@ fun GamesScreen(
     uiState: GamesUiState,
     onSportSelected: (Sport?) -> Unit,
     onCompetitionSelected: (String?) -> Unit,
+    onTimeFilterSelected: (MatchTimeFilter) -> Unit,
     onMatchClick: (Match) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -99,6 +101,9 @@ fun GamesScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    LaunchedEffect(uiState.selectedTimeFilter) {
+        listState.scrollToItem(0)
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -128,6 +133,11 @@ fun GamesScreen(
                 onSelected = onCompetitionSelected,
             )
         }
+
+        TimeFilterRow(
+            selected = uiState.selectedTimeFilter,
+            onSelected = onTimeFilterSelected,
+        )
 
         if (uiState.isDemoData) {
             DemoDataBanner(
@@ -168,7 +178,9 @@ fun GamesScreen(
                 }
             }
 
-            if (!uiState.isLoading && uiState.sections.isNotEmpty()) {
+            if (!uiState.isLoading && uiState.sections.isNotEmpty() &&
+                uiState.selectedTimeFilter != MatchTimeFilter.FINISHED
+            ) {
                 TodayLocateButton(
                     onClick = {
                         val sectionIndex = uiState.sections.indexOfFirst {
@@ -263,6 +275,28 @@ private fun SportRow(
                 text = sport?.label ?: "全部",
                 selected = sport == selected,
                 onClick = { onSelected(sport) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimeFilterRow(
+    selected: MatchTimeFilter,
+    onSelected: (MatchTimeFilter) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MatchTimeFilter.entries.forEach { filter ->
+            SelectableChip(
+                text = filter.label,
+                selected = filter == selected,
+                onClick = { onSelected(filter) },
             )
         }
     }

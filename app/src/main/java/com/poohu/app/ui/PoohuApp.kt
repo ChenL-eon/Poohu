@@ -173,7 +173,7 @@ private fun FloatingNavigationBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -205,7 +205,7 @@ private fun FloatingNavigationBar(
                         modifier = Modifier.height(46.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -214,13 +214,12 @@ private fun FloatingNavigationBar(
                                 contentDescription = destination.label,
                                 modifier = Modifier.size(22.dp),
                             )
-                            if (selected) {
-                                Text(
-                                    text = destination.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                            Text(
+                                text = destination.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
