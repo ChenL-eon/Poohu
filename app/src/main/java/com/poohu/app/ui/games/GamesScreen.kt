@@ -31,7 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import com.poohu.app.ui.components.TeamLogoLoader
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -374,6 +379,30 @@ private fun TeamName(name: String, textAlign: TextAlign) {
 
 @Composable
 private fun TeamBadge(team: Team) {
+    val logoUrl = team.logoUrl
+    if (logoUrl.isNullOrBlank()) {
+        FallbackTeamBadge(team)
+        return
+    }
+    val cached = remember(logoUrl) { TeamLogoLoader.cached(logoUrl) }
+    val logo by produceState(initialValue = cached, key1 = logoUrl) {
+        if (value == null) value = TeamLogoLoader.load(logoUrl)
+    }
+    val bitmap = logo
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = team.name,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(38.dp),
+        )
+    } else {
+        FallbackTeamBadge(team)
+    }
+}
+
+@Composable
+private fun FallbackTeamBadge(team: Team) {
     Box(
         modifier = Modifier
             .size(32.dp)

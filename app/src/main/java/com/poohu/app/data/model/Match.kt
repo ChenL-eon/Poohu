@@ -17,6 +17,8 @@ data class Team(
     val abbr: String,
     /** 队伍主色，ARGB */
     val colorArgb: Long,
+    /** 真实队徽地址（来自虎扑赛程接口的 memberLogo）；为空时退回缩写色块 */
+    val logoUrl: String? = null,
 )
 
 data class Match(

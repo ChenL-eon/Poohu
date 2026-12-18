@@ -23,6 +23,8 @@ data class HupuRawMatch(
     val homeScore: String?,
     val awayName: String?,
     val awayScore: String?,
+    val homeLogo: String? = null,
+    val awayLogo: String? = null,
 )
 
 /**
@@ -76,6 +78,8 @@ object HupuScheduleParser {
             homeScore = teams.getOrNull(0).scoreOrNull(),
             awayName = teams.getOrNull(1)?.optString("memberName")?.trim()?.ifEmpty { null },
             awayScore = teams.getOrNull(1).scoreOrNull(),
+            homeLogo = HupuUrls.imageUrl(teams.getOrNull(0)?.optString("memberLogo")),
+            awayLogo = HupuUrls.imageUrl(teams.getOrNull(1)?.optString("memberLogo")),
         )
     }
 
@@ -111,8 +115,8 @@ object HupuScheduleParser {
             sport = sport,
             league = raw.league.ifBlank { "比赛" },
             competition = competitionOf(raw.league),
-            home = teamOf(raw.homeName ?: "待定"),
-            away = teamOf(raw.awayName ?: "待定"),
+            home = teamOf(raw.homeName ?: "待定", raw.homeLogo),
+            away = teamOf(raw.awayName ?: "待定", raw.awayLogo),
             status = status,
             homeScore = raw.homeScore?.toIntOrNull()?.takeIf { showScore },
             awayScore = raw.awayScore?.toIntOrNull()?.takeIf { showScore },
@@ -154,10 +158,11 @@ object HupuScheduleParser {
         else -> date.format(DATE_FORMAT)
     }
 
-    private fun teamOf(name: String): Team = Team(
+    private fun teamOf(name: String, logoUrl: String?): Team = Team(
         name = name,
         abbr = abbrOf(name),
         colorArgb = colorOf(name),
+        logoUrl = logoUrl,
     )
 
     /** 中文队名取前两个汉字，英文缩写取前三个字母。 */
