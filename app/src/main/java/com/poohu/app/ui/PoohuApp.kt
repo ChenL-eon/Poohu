@@ -302,6 +302,7 @@ fun PoohuApp() {
                     tid = entry.arguments?.getString("tid").orEmpty(),
                     title = entry.arguments?.getString("title").orEmpty(),
                     onBack = { navController.popBackStack() },
+                    onOpenLogin = { navController.navigate(PoohuRoutes.LOGIN) },
                 )
             }
             composable(PoohuRoutes.LOGIN) {
