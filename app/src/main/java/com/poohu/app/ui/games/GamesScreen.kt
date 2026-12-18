@@ -1,6 +1,7 @@
 package com.poohu.app.ui.games
 
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,11 +22,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,8 +36,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.produceState
@@ -195,17 +196,50 @@ fun GamesScreen(
 
 @Composable
 private fun TodayLocateButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val iconColor = MaterialTheme.colorScheme.onSurface
     FloatingActionButton(
         onClick = onClick,
         modifier = modifier,
         shape = CircleShape,
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        containerColor = Color.White,
+        contentColor = iconColor,
     ) {
-        Icon(
-            imageVector = Icons.Filled.LocationOn,
-            contentDescription = "定位到今天",
-        )
+        Canvas(modifier = Modifier.size(26.dp)) {
+            val centerPoint = center
+            val strokeWidth = 2.dp.toPx()
+            val minSize = size.minDimension
+            val circleRadius = minSize * 0.16f
+            val tickStart = minSize * 0.3f
+            val tickEnd = minSize * 0.46f
+
+            drawCircle(
+                color = iconColor,
+                radius = circleRadius,
+                center = centerPoint,
+                style = Stroke(width = strokeWidth),
+            )
+            val directions = listOf(
+                Offset(0f, -1f),
+                Offset(0f, 1f),
+                Offset(-1f, 0f),
+                Offset(1f, 0f),
+            )
+            directions.forEach { direction ->
+                drawLine(
+                    color = iconColor,
+                    start = Offset(
+                        centerPoint.x + direction.x * tickStart,
+                        centerPoint.y + direction.y * tickStart,
+                    ),
+                    end = Offset(
+                        centerPoint.x + direction.x * tickEnd,
+                        centerPoint.y + direction.y * tickEnd,
+                    ),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
     }
 }
 
