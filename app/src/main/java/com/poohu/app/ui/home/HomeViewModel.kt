@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 data class HomeUiState(
@@ -58,7 +60,7 @@ class HomeViewModel(
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
-    /** 切换标签时取消上一次未完成的加载，避免慢请求覆盖新标签的数据 */
+    /** 当前进行中的加载/刷新任务；切换标签或重新刷新时取消旧任务，避免旧结果覆盖新状态 */
     private var loadJob: Job? = null
 
     /** 已补取的作者信息（内存缓存，刷新/切分类后不重复请求） */
@@ -143,32 +145,72 @@ class HomeViewModel(
     fun refresh() {
         if (_uiState.value.isRefreshing) return
         val tab = _uiState.value.selectedTab
-        _uiState.update { it.copy(isRefreshing = true, errorMessage = null, matchesError = null) }
-        viewModelScope.launch {
-            val matchDeferred = if (tab.hasMatchSection) {
-                async { runCatching { matchRepository.getMatches() } }
-            } else {
-                null
-            }
-            val postsResult = runCatching { repository.getPosts(tab) }
-            val matchResult = matchDeferred?.await()
-            if (_uiState.value.selectedTab != tab) {
-                _uiState.update { it.copy(isRefreshing = false) }
-                return@launch
-            }
-            val newPosts = postsResult.getOrNull()?.let(::enrichAuthors)
-            val newMatches = matchResult?.getOrNull()?.let { filterMatches(it, tab) }
-            val newsError = postsResult.exceptionOrNull()?.let { errorMessageOf(it, "刷新失败，请稍后再试") }
-            val matchesError = matchResult?.exceptionOrNull()?.let { errorMessageOf(it, "赛程刷新失败") }
-            _uiState.update { state ->
-                state.copy(
-                    isRefreshing = false,
-                    posts = newPosts ?: state.posts,
-                    canLoadMore = newPosts != null && tab == HomeTab.RECOMMEND && newPosts.isNotEmpty(),
-                    matches = newMatches ?: state.matches,
-                    errorMessage = newsError,
-                    matchesError = matchesError,
-                )
+        loadJob?.cancel()
+        val showFullLoading = _uiState.value.posts.isEmpty() && _uiState.value.matches.isEmpty()
+        _uiState.update {
+            it.copy(
+                isLoading = showFullLoading,
+                isRefreshing = true,
+                errorMessage = null,
+                matchesError = null,
+            )
+        }
+        loadJob = viewModelScope.launch {
+            try {
+                val postsDeferred = async {
+                    timedCall(FEED_TIMEOUT_MS, FEED_TIMEOUT_MESSAGE) { repository.getPosts(tab) }
+                }
+                val matchDeferred = if (tab.hasMatchSection) {
+                    async {
+                        timedCall(MATCH_TIMEOUT_MS, MATCH_TIMEOUT_MESSAGE) {
+                            matchRepository.getMatches()
+                        }
+                    }
+                } else {
+                    null
+                }
+                val matchResult = matchDeferred?.await()
+                if (_uiState.value.selectedTab != tab) {
+                    _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+                    return@launch
+                }
+                if (matchResult != null) {
+                    val newMatches = matchResult.getOrNull()?.let { filterMatches(it, tab) }
+                    val matchesError = matchResult.exceptionOrNull()
+                        ?.let { errorMessageOf(it, "赛程刷新失败") }
+                    _uiState.update { state ->
+                        state.copy(
+                            matches = newMatches ?: state.matches,
+                            matchesError = matchesError,
+                        )
+                    }
+                }
+                val postsResult = postsDeferred.await()
+                if (_uiState.value.selectedTab != tab) {
+                    _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+                    return@launch
+                }
+                val newPosts = postsResult.getOrNull()?.let(::enrichAuthors)
+                val newsError = postsResult.exceptionOrNull()?.let { errorMessageOf(it, "刷新失败，请稍后再试") }
+                _uiState.update { state ->
+                    state.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        posts = newPosts ?: state.posts,
+                        canLoadMore = newPosts != null && tab == HomeTab.RECOMMEND && newPosts.isNotEmpty(),
+                        errorMessage = newsError,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        errorMessage = errorMessageOf(e, "刷新失败，请稍后再试"),
+                    )
+                }
             }
         }
     }
@@ -181,7 +223,11 @@ class HomeViewModel(
         _uiState.update { it.copy(isLoadingMore = true) }
         viewModelScope.launch {
             try {
-                val more = enrichAuthors(repository.getMorePosts(tab))
+                val more = enrichAuthors(
+                    timedCall(FEED_TIMEOUT_MS, FEED_TIMEOUT_MESSAGE) {
+                        repository.getMorePosts(tab)
+                    }.getOrThrow(),
+                )
                 _uiState.update { current ->
                     if (current.selectedTab != tab) {
                         current.copy(isLoadingMore = false)
@@ -217,6 +263,7 @@ class HomeViewModel(
             _uiState.update { state ->
                 state.copy(
                     isLoading = showLoading,
+                    isRefreshing = false,
                     selectedTab = tab,
                     errorMessage = null,
                     matchesError = null,
@@ -225,26 +272,37 @@ class HomeViewModel(
                 )
             }
             try {
+                val postsDeferred = async {
+                    timedCall(FEED_TIMEOUT_MS, FEED_TIMEOUT_MESSAGE) { repository.getPosts(tab) }
+                }
                 val matchDeferred = if (tab.hasMatchSection) {
-                    async { runCatching { matchRepository.getMatches() } }
+                    async {
+                        timedCall(MATCH_TIMEOUT_MS, MATCH_TIMEOUT_MESSAGE) {
+                            matchRepository.getMatches()
+                        }
+                    }
                 } else {
                     null
                 }
-                val postsResult = runCatching { repository.getPosts(tab) }
+                // 赛程先到先展示，不让资讯请求拖住整个体育分区
                 val matchResult = matchDeferred?.await()
+                if (_uiState.value.selectedTab != tab) return@launch
+                if (matchResult != null) {
+                    val matches = matchResult.getOrNull()?.let { filterMatches(it, tab) }.orEmpty()
+                    val matchesError = matchResult.exceptionOrNull()
+                        ?.let { errorMessageOf(it, "赛程加载失败") }
+                    _uiState.update { it.copy(matches = matches, matchesError = matchesError) }
+                }
+                val postsResult = postsDeferred.await()
                 if (_uiState.value.selectedTab != tab) return@launch
                 val posts = postsResult.getOrNull()?.let(::enrichAuthors).orEmpty()
                 val newsError = postsResult.exceptionOrNull()?.let { errorMessageOf(it, "加载失败，请稍后再试") }
-                val matches = matchResult?.getOrNull()?.let { filterMatches(it, tab) }.orEmpty()
-                val matchesError = matchResult?.exceptionOrNull()?.let { errorMessageOf(it, "赛程加载失败") }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         posts = posts,
                         canLoadMore = tab == HomeTab.RECOMMEND && posts.isNotEmpty(),
                         isLoadingMore = false,
-                        matches = matches,
-                        matchesError = matchesError,
                         errorMessage = newsError,
                     )
                 }
@@ -256,6 +314,21 @@ class HomeViewModel(
                 }
             }
         }
+    }
+
+    /** 给单次网络请求加总时限，避免一直转圈；超时按失败处理并提示用户。 */
+    private suspend fun <T> timedCall(
+        timeoutMs: Long,
+        timeoutMessage: String,
+        block: suspend () -> T,
+    ): Result<T> = try {
+        val value = withTimeoutOrNull(timeoutMs) { block() }
+            ?: throw IOException(timeoutMessage)
+        Result.success(value)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     /** 体育标签对应的全部赛程：接口本身覆盖前后约一个月，这里只按标签过滤并按开赛时间排序。 */
@@ -321,6 +394,11 @@ class HomeViewModel(
         e.message?.takeIf { it.isNotBlank() } ?: fallback
 
     companion object {
+        private const val FEED_TIMEOUT_MS = 12_000L
+        private const val MATCH_TIMEOUT_MS = 12_000L
+        private const val FEED_TIMEOUT_MESSAGE = "加载超时，请检查网络后重试"
+        private const val MATCH_TIMEOUT_MESSAGE = "赛程加载超时，请检查网络后重试"
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val container = appContainer()

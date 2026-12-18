@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 
 /** 比赛列表中一个分组，例如「进行中」「明天」「已结束」。 */
 data class MatchSection(
@@ -118,7 +120,7 @@ class GamesViewModel(
         _uiState.update { it.copy(isRefreshing = true) }
         viewModelScope.launch {
             try {
-                val matches = repository.getMatches()
+                val matches = fetchMatches()
                 allMatches = matches
                 _uiState.update { state ->
                     val competitions = competitionsOf(matches, state.selectedSport)
@@ -149,6 +151,11 @@ class GamesViewModel(
         }
     }
 
+    private suspend fun fetchMatches(): List<Match> {
+        val matches = withTimeoutOrNull(MATCH_TIMEOUT_MS) { repository.getMatches() }
+        return matches ?: throw IOException("赛程加载超时，请检查网络后重试")
+    }
+
     fun dismissError() {
         _uiState.update { it.copy(errorMessage = null) }
     }
@@ -156,7 +163,7 @@ class GamesViewModel(
     private fun load() {
         viewModelScope.launch {
             try {
-                val matches = repository.getMatches()
+                val matches = fetchMatches()
                 allMatches = matches
                 _uiState.update { state ->
                     val competitions = competitionsOf(matches, state.selectedSport)
@@ -246,6 +253,8 @@ class GamesViewModel(
     }
 
     companion object {
+        private const val MATCH_TIMEOUT_MS = 14_000L
+
         private val COMPETITION_ORDER = listOf(
             "NBA", "CBA", "WNBA", "英超", "世界杯", "中超", "西甲", "意甲", "德甲", "法甲", "欧冠",
         )

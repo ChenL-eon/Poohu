@@ -193,7 +193,7 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             when {
-                uiState.isLoading -> LoadingState()
+                uiState.isLoading && uiState.posts.isEmpty() && uiState.matches.isEmpty() -> LoadingState()
                 uiState.selectedTab.hasMatchSection -> HomeContentList(
                     uiState = uiState,
                     listState = listState,
@@ -266,10 +266,20 @@ private fun HomeContentList(
         }
         if (uiState.posts.isEmpty()) {
             item(key = "feed_state") {
-                if (uiState.errorMessage != null) {
-                    InlineErrorBox(message = uiState.errorMessage, onRetry = onRetry)
-                } else {
-                    Text(
+                when {
+                    uiState.isLoading -> Text(
+                        text = "正在加载资讯…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 36.dp),
+                    )
+                    uiState.errorMessage != null -> InlineErrorBox(
+                        message = uiState.errorMessage,
+                        onRetry = onRetry,
+                    )
+                    else -> Text(
                         text = "暂时没有相关资讯",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

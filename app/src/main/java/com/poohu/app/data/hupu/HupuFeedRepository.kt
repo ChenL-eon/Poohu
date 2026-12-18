@@ -9,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,6 +41,7 @@ class HupuFeedRepository : FeedRepository {
     /** 推荐页池子：全站热帖 + 若干板块合并后的候选集合 */
     private var recommendPool: List<Post> = emptyList()
     private var recommendPoolAt = 0L
+    private val poolMutex = Mutex()
 
     /** 推荐页游标：下一次从池子的第几条开始切窗口 */
     private var recommendCursor = 0
@@ -81,21 +84,28 @@ class HupuFeedRepository : FeedRepository {
     private suspend fun ensureRecommendPool(): List<Post> {
         val now = System.currentTimeMillis()
         if (recommendPool.isNotEmpty() && now - recommendPoolAt < POOL_TTL_MS) return recommendPool
-        val paths = listOf(ROOT_PATH) + MIXED_BOARD_POOL.shuffled().take(MIXED_EXTRA_BOARDS)
-        val lists = coroutineScope {
-            paths.map { path ->
-                async { runCatching { fetchBoard(path) }.getOrElse { emptyList() } }
-            }.awaitAll()
-        }.filter { it.isNotEmpty() }
-        if (lists.isEmpty()) {
-            if (recommendPool.isNotEmpty()) return recommendPool
-            throw IOException("虎扑内容加载失败，请检查网络后重试")
+        // 同一时间只允许一次池子重建，避免启动/连续刷新并发打满请求被虎扑限流
+        return poolMutex.withLock {
+            val lockedNow = System.currentTimeMillis()
+            if (recommendPool.isNotEmpty() && lockedNow - recommendPoolAt < POOL_TTL_MS) {
+                return@withLock recommendPool
+            }
+            val paths = listOf(ROOT_PATH) + MIXED_BOARD_POOL.shuffled().take(MIXED_EXTRA_BOARDS)
+            val lists = coroutineScope {
+                paths.map { path ->
+                    async { runCatching { fetchBoard(path) }.getOrElse { emptyList() } }
+                }.awaitAll()
+            }.filter { it.isNotEmpty() }
+            if (lists.isEmpty()) {
+                if (recommendPool.isNotEmpty()) return@withLock recommendPool
+                throw IOException("虎扑内容加载失败，请检查网络后重试")
+            }
+            val merged = interleave(lists.map { rotateForDisplay(it) }).distinctBy { it.id }
+            recommendPool = merged
+            recommendPoolAt = lockedNow
+            recommendCursor = if (merged.isEmpty()) 0 else recommendCursor % merged.size
+            merged
         }
-        val merged = interleave(lists.map { rotateForDisplay(it) }).distinctBy { it.id }
-        recommendPool = merged
-        recommendPoolAt = now
-        recommendCursor = if (merged.isEmpty()) 0 else recommendCursor % merged.size
-        return merged
     }
 
     /** 从游标处切出 30 条（到尾部自动绕回），并把游标推进到下一批起点。 */
@@ -119,6 +129,7 @@ class HupuFeedRepository : FeedRepository {
         val body = fetchText(
             url = "https://m.hupu.com/api/v2/bbs/walkingStreet/threads?page=1&cursor=$walkingCursor",
             accept = "application/json, text/plain, */*",
+            timeoutBudgetMs = 3_000,
         )
         if (body.isBlank()) return emptyList()
         val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
@@ -191,7 +202,8 @@ class HupuFeedRepository : FeedRepository {
         val html = fetchText(
             url = "https://m.hupu.com/$channel",
             accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            readTimeoutMs = 15_000,
+            readTimeoutMs = 7_000,
+            timeoutBudgetMs = 10_000,
         )
         if (html.isBlank()) return@withContext emptyList()
         withContext(Dispatchers.Default) { parseLeagueNews(html, tab) }
@@ -301,12 +313,26 @@ class HupuFeedRepository : FeedRepository {
         withContext(Dispatchers.Default) { parseBoardThreads(html, path) }
     }
 
-    private fun fetchText(url: String, accept: String, readTimeoutMs: Int = 12_000): String {
-        repeat(3) { attempt ->
+    private fun fetchText(
+        url: String,
+        accept: String,
+        readTimeoutMs: Int = 4_500,
+        timeoutBudgetMs: Int = 8_000,
+    ): String {
+        val deadline = System.currentTimeMillis() + timeoutBudgetMs
+        var attempt = 0
+        while (attempt < MAX_ATTEMPTS) {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0L) break
+            // 连接 + 读取两段超时之和不超过剩余预算，保证整个请求有硬上限
+            val connectBudget = minOf(CONNECT_TIMEOUT_MS.toLong(), remaining / 2)
+                .toInt().coerceAtLeast(500)
+            val readBudget = minOf(readTimeoutMs.toLong(), remaining - connectBudget)
+                .toInt().coerceAtLeast(500)
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 8_000
-                readTimeout = readTimeoutMs
+                connectTimeout = connectBudget
+                readTimeout = readBudget
                 setRequestProperty("User-Agent", DESKTOP_UA)
                 setRequestProperty("Accept", accept)
                 setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
@@ -322,15 +348,19 @@ class HupuFeedRepository : FeedRepository {
                     ""
                 }
             } catch (e: IOException) {
-                // 超时/连接被重置：稍等后重试
+                // 超时/连接被重置：在总时间预算内稍等重试
                 ""
             } finally {
                 connection.disconnect()
             }
             if (body.isNotBlank() && !isWafChallenge(body)) return body
-            if (body.isNotBlank() && attempt == 2) return body
-            // 命中阿里云 WAF 时响应已下发 acw_tc 等 Cookie，带上 Cookie 直接重试
-            if (attempt < 2) Thread.sleep(400L)
+            if (body.isNotBlank() && attempt == MAX_ATTEMPTS - 1) return body
+            attempt++
+            if (attempt < MAX_ATTEMPTS) {
+                // 命中阿里云 WAF 时响应已下发 acw_tc 等 Cookie，带上 Cookie 直接重试
+                val sleepMs = minOf(300L, deadline - System.currentTimeMillis())
+                if (sleepMs > 0L) Thread.sleep(sleepMs)
+            }
         }
         return ""
     }
@@ -515,6 +545,8 @@ class HupuFeedRepository : FeedRepository {
     }
 
     companion object {
+        private const val CONNECT_TIMEOUT_MS = 3_000
+        private const val MAX_ATTEMPTS = 2
         private const val ROOT_PATH = "/"
         /** 推荐池子额外抓几个板块（含全站热帖共 4 个页面，约 280 条候选） */
         private const val MIXED_EXTRA_BOARDS = 3

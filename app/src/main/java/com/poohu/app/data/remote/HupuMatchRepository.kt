@@ -96,8 +96,8 @@ class HupuMatchRepository : MatchRepository {
     private suspend fun fetch(url: String): String = withContext(Dispatchers.IO) {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 10_000
-            readTimeout = 15_000
+            connectTimeout = 3_000
+            readTimeout = 7_000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("reqId", UUID.randomUUID().toString())
