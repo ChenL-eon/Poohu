@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -197,14 +196,16 @@ fun GamesScreen(
 @Composable
 private fun TodayLocateButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val iconColor = MaterialTheme.colorScheme.onSurface
-    FloatingActionButton(
+    Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.size(56.dp),
         shape = CircleShape,
-        containerColor = Color.White,
+        color = Color.White,
         contentColor = iconColor,
+        shadowElevation = 6.dp,
     ) {
-        Canvas(modifier = Modifier.size(26.dp)) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.size(26.dp)) {
             val centerPoint = center
             val strokeWidth = 2.dp.toPx()
             val minSize = size.minDimension
@@ -238,6 +239,7 @@ private fun TodayLocateButton(onClick: () -> Unit, modifier: Modifier = Modifier
                     strokeWidth = strokeWidth,
                     cap = StrokeCap.Round,
                 )
+            }
             }
         }
     }
