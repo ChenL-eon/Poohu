@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -106,9 +107,15 @@ fun RemoteThumbnail(
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
 ) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val bitmap by produceState(initialValue = ThumbnailLoader.cached(url), key1 = url) {
-        value = ThumbnailLoader.cached(url) ?: runCatching { ThumbnailLoader.load(context, url) }.getOrNull()
+        value = ThumbnailLoader.cached(url) ?: try {
+            ThumbnailLoader.load(context, url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
     Box(
         modifier = modifier

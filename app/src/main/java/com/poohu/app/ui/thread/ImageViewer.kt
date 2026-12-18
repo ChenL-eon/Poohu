@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 
 /** 帖子/回复正文里点击图片时上报：当前这块内容的全部图片地址 + 被点的是第几张。 */
 val LocalPostImageClick = staticCompositionLocalOf<((List<String>, Int) -> Unit)?> { null }
@@ -156,7 +157,13 @@ private fun ZoomableImage(
         }
         loading = true
         failed = false
-        val full = runCatching { ThreadImageLoader.loadFull(url) }.getOrNull()
+        val full = try {
+            ThreadImageLoader.loadFull(url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         if (full != null) {
             bitmap = full
             failed = false

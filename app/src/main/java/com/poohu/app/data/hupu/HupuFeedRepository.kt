@@ -256,11 +256,12 @@ class HupuFeedRepository : FeedRepository {
                 for (i in 0 until items.length()) {
                     val item = items.optJSONObject(i) ?: continue
                     val topicName = clean(item.optString("topicName"))
-                    if (isFootball) {
-                        if (!isFootballTopic(topicName)) continue
-                    } else if (!isBasketballTopic(topicName)) {
-                        continue
+                    val topicMatches = when (tab) {
+                        HomeTab.FOOTBALL -> isFootballTopic(topicName)
+                        HomeTab.CBA -> isCbaTopic(topicName)
+                        else -> isBasketballTopic(topicName)
                     }
+                    if (!topicMatches) continue
                     val id = clean(item.optString("tid")).toLongOrNull() ?: continue
                     if (result.containsKey(id)) continue
                     val title = cleanText(item.optString("title"))
@@ -288,7 +289,10 @@ class HupuFeedRepository : FeedRepository {
     }
 
     private fun isBasketballTopic(topic: String): Boolean =
-        topic.contains("篮球") || topic.contains("NBA") || topic.contains("CBA")
+        topic.contains("篮球") || topic.contains("NBA", ignoreCase = true) ||
+            topic.contains("CBA", ignoreCase = true)
+
+    private fun isCbaTopic(topic: String): Boolean = topic.contains("CBA", ignoreCase = true)
 
     private fun isFootballTopic(topic: String): Boolean {
         if (topic.contains("足球")) return true

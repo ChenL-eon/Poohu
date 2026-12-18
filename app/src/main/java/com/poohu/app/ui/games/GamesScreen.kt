@@ -115,8 +115,8 @@ fun GamesScreen(
     LaunchedEffect(uiState.sections, filterKey) {
         if (uiState.sections.isNotEmpty() && anchoredFilterKey != filterKey) {
             anchoredFilterKey = filterKey
-            val todayIndex = todaySectionItemIndex(uiState.sections)
-            listState.scrollToItem(todayIndex.coerceAtLeast(0))
+            val anchorIndex = anchorSectionItemIndex(uiState.sections)
+            if (anchorIndex >= 0) listState.scrollToItem(anchorIndex)
         }
     }
 
@@ -288,6 +288,25 @@ private fun todaySectionItemIndex(sections: List<MatchSection>): Int {
         it.title == "今天" || it.title.startsWith("今天 ·")
     }
     if (sectionIndex < 0) return -1
+    return sectionItemIndex(sections, sectionIndex)
+}
+
+/** 首页跳入时优先定位今天；今天没有比赛时定位到最近一场未开始的比赛，再不行停留在列表末尾。 */
+private fun anchorSectionItemIndex(sections: List<MatchSection>): Int {
+    val todayIndex = sections.indexOfFirst {
+        it.title == "今天" || it.title.startsWith("今天 ·")
+    }
+    val targetIndex = when {
+        todayIndex >= 0 -> todayIndex
+        else -> sections.indexOfFirst { section ->
+            section.matches.any { it.status == MatchStatus.UPCOMING }
+        }.takeIf { it >= 0 } ?: sections.lastIndex
+    }
+    if (targetIndex !in sections.indices) return -1
+    return sectionItemIndex(sections, targetIndex)
+}
+
+private fun sectionItemIndex(sections: List<MatchSection>, sectionIndex: Int): Int {
     var itemIndex = 0
     repeat(sectionIndex) { index ->
         itemIndex += 1 + sections[index].matches.size

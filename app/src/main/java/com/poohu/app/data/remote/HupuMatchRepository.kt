@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -18,6 +19,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 真实的虎扑赛程数据源：调用虎扑公开只读接口 getScheduleListByTagForH5，不需要登录 Cookie。
@@ -34,7 +36,10 @@ class HupuMatchRepository : MatchRepository {
 
     private data class CachedRaw(val receivedAtMillis: Long, val matches: List<HupuRawMatch>)
 
+    private data class CachedChannel(val savedAtMillis: Long, val matches: List<Match>)
+
     private val commonMutex = Mutex()
+    private val channelCache = ConcurrentHashMap<String, CachedChannel>()
 
     @Volatile
     private var commonCache: CachedRaw? = null
@@ -58,9 +63,27 @@ class HupuMatchRepository : MatchRepository {
     }
 
     private suspend fun loadChannel(channel: Channel, today: LocalDate): List<Match> {
-        val json = fetch(HupuUrls.scheduleUrl(channel.businessId))
-        val raw = withContext(Dispatchers.Default) { HupuScheduleParser.parseSchedule(json) }
-        return raw.map { HupuScheduleParser.toMatch(it, channel.sport, today) }
+        val cached = channelCache[channel.businessId]
+        val now = System.currentTimeMillis()
+        if (cached != null && now - cached.savedAtMillis <= CHANNEL_CACHE_MILLIS) {
+            return cached.matches
+        }
+        return try {
+            val json = fetchWithRetry(HupuUrls.scheduleUrl(channel.businessId))
+            val raw = withContext(Dispatchers.Default) { HupuScheduleParser.parseSchedule(json) }
+            val matches = raw.map { HupuScheduleParser.toMatch(it, channel.sport, today) }
+            channelCache[channel.businessId] = CachedChannel(now, matches)
+            matches
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 单个联赛请求失败时优先退回最近一次成功结果，避免整个联赛从筛选和列表里消失
+            if (cached != null && now - cached.savedAtMillis <= CHANNEL_FALLBACK_MILLIS) {
+                cached.matches
+            } else {
+                throw e
+            }
+        }
     }
 
     private suspend fun loadCommon(today: LocalDate): List<Match> {
@@ -86,10 +109,24 @@ class HupuMatchRepository : MatchRepository {
             commonCache?.takeIf { lockedNow - it.receivedAtMillis <= COMMON_CACHE_MILLIS }?.let {
                 return@withLock it.matches
             }
-            val json = fetch(HupuUrls.scheduleUrl(COMMON_BUSINESS_ID))
+            val json = fetchWithRetry(HupuUrls.scheduleUrl(COMMON_BUSINESS_ID))
             val parsed = withContext(Dispatchers.Default) { HupuScheduleParser.parseSchedule(json) }
             commonCache = CachedRaw(lockedNow, parsed)
             parsed
+        }
+    }
+
+    /** 对连接被重置等快速失败重试一次；已经接近超时的不再重试，避免拖慢整体加载。 */
+    private suspend fun fetchWithRetry(url: String): String {
+        val startedAt = System.currentTimeMillis()
+        return try {
+            fetch(url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (System.currentTimeMillis() - startedAt > 3_000L) throw e
+            delay(200L)
+            fetch(url)
         }
     }
 
@@ -123,6 +160,8 @@ class HupuMatchRepository : MatchRepository {
     private companion object {
         const val COMMON_BUSINESS_ID = "commonhotsports"
         const val COMMON_CACHE_MILLIS = 60_000L
+        const val CHANNEL_CACHE_MILLIS = 60_000L
+        const val CHANNEL_FALLBACK_MILLIS = 6 * 60 * 60 * 1000L
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Poohu/1.0) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
 

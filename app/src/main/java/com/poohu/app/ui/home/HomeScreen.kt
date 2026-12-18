@@ -193,7 +193,8 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             when {
-                uiState.isLoading && uiState.posts.isEmpty() && uiState.matches.isEmpty() -> LoadingState()
+                uiState.isLoading && uiState.posts.isEmpty() &&
+                    uiState.matches.isEmpty() && uiState.matchesError == null -> LoadingState()
                 uiState.selectedTab.hasMatchSection -> HomeContentList(
                     uiState = uiState,
                     listState = listState,
@@ -255,6 +256,7 @@ private fun HomeContentList(
                 HomeMatchSection(
                     tab = tab,
                     matches = uiState.matches,
+                    isLoading = uiState.isLoadingMatches,
                     errorMessage = uiState.matchesError,
                     onMatchClick = onMatchClick,
                     onMoreMatches = { onMoreMatches(tab) },
@@ -352,12 +354,13 @@ private fun selectHomeMatches(matches: List<Match>, today: LocalDate): List<Matc
 private fun HomeMatchSection(
     tab: HomeTab,
     matches: List<Match>,
+    isLoading: Boolean,
     errorMessage: String?,
     onMatchClick: (Match) -> Unit,
     onMoreMatches: () -> Unit,
 ) {
-    val today = remember { LocalDate.now() }
-    val displayMatches = remember(matches) { selectHomeMatches(matches, today) }
+    val today = LocalDate.now()
+    val displayMatches = remember(matches, today) { selectHomeMatches(matches, today) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -380,6 +383,7 @@ private fun HomeMatchSection(
         Spacer(Modifier.height(8.dp))
         when {
             errorMessage != null && matches.isEmpty() -> MatchHintBox(errorMessage)
+            displayMatches.isEmpty() && isLoading -> MatchHintBox("正在加载赛程…")
             displayMatches.isEmpty() -> MatchHintBox("暂无${tab.label}赛程")
             else -> LazyRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -484,11 +488,17 @@ private fun HomeMatchCard(match: Match, onClick: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val datePrefix = if (match.dateLabel.isNotBlank() && match.dateLabel != "今天") {
+                    "${match.dateLabel} "
+                } else {
+                    ""
+                }
                 Text(
                     text = when {
-                        match.status == MatchStatus.UPCOMING -> "${match.startTime} 开赛".trim()
-                        match.startTime.isNotBlank() -> "开赛 ${match.startTime}"
-                        else -> "比赛结束"
+                        match.status == MatchStatus.UPCOMING ->
+                            "${datePrefix}${match.startTime} 开赛".trim()
+                        match.startTime.isNotBlank() -> "${datePrefix}开赛 ${match.startTime}".trim()
+                        else -> "${datePrefix}比赛结束".trim()
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (match.status == MatchStatus.UPCOMING) {

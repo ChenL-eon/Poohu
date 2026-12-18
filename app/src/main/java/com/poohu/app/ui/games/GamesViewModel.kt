@@ -116,7 +116,7 @@ class GamesViewModel(
     }
 
     fun refresh() {
-        if (_uiState.value.isRefreshing) return
+        if (_uiState.value.isLoading || _uiState.value.isRefreshing) return
         _uiState.update { it.copy(isRefreshing = true) }
         viewModelScope.launch {
             try {
