@@ -6,6 +6,8 @@ import com.poohu.app.data.fake.FakeMatchRepository
 import com.poohu.app.data.fake.FakeUserRepository
 import com.poohu.app.data.hupu.HupuCommunityRepository
 import com.poohu.app.data.hupu.HupuCookieSession
+import com.poohu.app.data.hupu.HupuSpaceRepository
+import com.poohu.app.data.local.BrowsingHistoryStore
 import com.poohu.app.data.remote.GitHubUpdateRepository
 import com.poohu.app.data.remote.HupuMatchRepository
 import com.poohu.app.data.repository.FeedRepository
@@ -30,6 +32,8 @@ interface AppContainer {
     val updateRepository: UpdateRepository
     val cookieSession: HupuCookieSession
     val communityRepository: HupuCommunityRepository
+    val spaceRepository: HupuSpaceRepository
+    val historyStore: BrowsingHistoryStore
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -46,5 +50,11 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val cookieSession: HupuCookieSession by lazy { HupuCookieSession(appContext) }
     override val communityRepository: HupuCommunityRepository by lazy {
         HupuCommunityRepository(cookieSession)
+    }
+    override val spaceRepository: HupuSpaceRepository by lazy {
+        HupuSpaceRepository(cookieSession)
+    }
+    override val historyStore: BrowsingHistoryStore by lazy {
+        BrowsingHistoryStore(appContext)
     }
 }

@@ -65,6 +65,10 @@ fun ProfileRoute(
     onNavigateToSettings: () -> Unit,
     onNavigateToAbout: () -> Unit,
     onNavigateToLogin: () -> Unit,
+    onNavigateToMyPosts: () -> Unit,
+    onNavigateToMyReplies: () -> Unit,
+    onNavigateToMyFavorites: () -> Unit,
+    onNavigateToHistory: () -> Unit,
     viewModel: ProfileViewModel = viewModel(factory = ProfileViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -73,6 +77,10 @@ fun ProfileRoute(
         onNavigateToSettings = onNavigateToSettings,
         onNavigateToAbout = onNavigateToAbout,
         onNavigateToLogin = onNavigateToLogin,
+        onNavigateToMyPosts = onNavigateToMyPosts,
+        onNavigateToMyReplies = onNavigateToMyReplies,
+        onNavigateToMyFavorites = onNavigateToMyFavorites,
+        onNavigateToHistory = onNavigateToHistory,
         onLogout = viewModel::logout,
     )
 }
@@ -83,6 +91,10 @@ fun ProfileScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToAbout: () -> Unit,
     onNavigateToLogin: () -> Unit,
+    onNavigateToMyPosts: () -> Unit,
+    onNavigateToMyReplies: () -> Unit,
+    onNavigateToMyFavorites: () -> Unit,
+    onNavigateToHistory: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -125,6 +137,25 @@ fun ProfileScreen(
             MenuCard(
                 onItemClick = { item ->
                     when (item.title) {
+                        "我的帖子" -> if (uiState.isLoggedIn) {
+                            onNavigateToMyPosts()
+                        } else {
+                            Toast.makeText(context, "请先登录虎扑账号", Toast.LENGTH_SHORT).show()
+                            onNavigateToLogin()
+                        }
+                        "我的回复" -> if (uiState.isLoggedIn) {
+                            onNavigateToMyReplies()
+                        } else {
+                            Toast.makeText(context, "请先登录虎扑账号", Toast.LENGTH_SHORT).show()
+                            onNavigateToLogin()
+                        }
+                        "我的收藏" -> if (uiState.isLoggedIn) {
+                            onNavigateToMyFavorites()
+                        } else {
+                            Toast.makeText(context, "请先登录虎扑账号", Toast.LENGTH_SHORT).show()
+                            onNavigateToLogin()
+                        }
+                        "浏览历史" -> onNavigateToHistory()
                         "设置" -> onNavigateToSettings()
                         "关于 Poohu" -> onNavigateToAbout()
                         else -> Toast.makeText(context, "「${item.title}」功能开发中", Toast.LENGTH_SHORT).show()
@@ -135,9 +166,9 @@ fun ProfileScreen(
         item {
             Text(
                 text = if (uiState.isLoggedIn) {
-                    "已连接虎扑账号 · 个人资料与帖子数据待接入真实接口"
+                    "我的帖子、回复、收藏来自虎扑账号 · 浏览历史仅保存在本机"
                 } else {
-                    "登录虎扑后可参与评分、评论等互动 · 个人资料待接入真实接口"
+                    "登录虎扑后可查看我的帖子、回复与收藏 · 浏览历史仅保存在本机"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

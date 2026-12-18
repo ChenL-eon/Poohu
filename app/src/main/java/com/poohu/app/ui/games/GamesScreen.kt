@@ -66,7 +66,7 @@ import java.time.LocalDate
 
 @Composable
 fun GamesRoute(
-    onOpenDetail: (String) -> Unit,
+    onOpenDetail: (Match) -> Unit,
     viewModel: GamesViewModel = viewModel(factory = GamesViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -81,7 +81,7 @@ fun GamesRoute(
         onSportSelected = viewModel::selectSport,
         onCompetitionSelected = viewModel::selectCompetition,
         onMatchClick = { match ->
-            match.detailUrl?.takeIf { it.isNotBlank() }?.let(onOpenDetail)
+            match.detailUrl?.takeIf { it.isNotBlank() }?.let { onOpenDetail(match) }
         },
         onRefresh = viewModel::refresh,
     )

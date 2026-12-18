@@ -21,6 +21,9 @@ object HupuUrls {
         "https://games.mobileapi.hupu.com",
         "https://match-api.hupu.com",
         "https://bbs.mobileapi.hupu.com",
+        "https://m.hupu.com",
+        "https://my.hupu.com",
+        "https://bbs.hupu.com",
     )
 
     fun loginUrl(returnUrl: String = DETAIL_BASE): String {

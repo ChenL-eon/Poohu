@@ -34,10 +34,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
@@ -48,6 +50,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.poohu.app.PoohuApplication
+import com.poohu.app.data.model.HistoryEntry
+import com.poohu.app.data.model.HistoryType
 import com.poohu.app.ui.about.AboutRoute
 import com.poohu.app.ui.games.GamesRoute
 import com.poohu.app.ui.home.HomeRoute
@@ -56,8 +61,11 @@ import com.poohu.app.ui.matchdetail.MatchDetailRoute
 import com.poohu.app.ui.matchdetail.PlayerRatingRoute
 import com.poohu.app.ui.navigation.PoohuRoutes
 import com.poohu.app.ui.navigation.TopLevelDestination
+import com.poohu.app.ui.profile.MyContentRoute
+import com.poohu.app.ui.profile.ProfileContentType
 import com.poohu.app.ui.profile.ProfileRoute
 import com.poohu.app.ui.settings.SettingsRoute
+import com.poohu.app.ui.web.HupuThreadWebRoute
 
 /**
  * 应用根界面：Scaffold + 底部导航 + NavHost。
@@ -71,6 +79,49 @@ fun PoohuApp() {
     val currentRoute = backStackEntry?.destination?.route
     val isTopLevel = currentRoute == null ||
         TopLevelDestination.entries.any { it.route == currentRoute }
+
+    val context = LocalContext.current
+    val historyStore = remember(context) {
+        (context.applicationContext as PoohuApplication).container.historyStore
+    }
+
+    fun openThread(tid: String, title: String) {
+        if (tid.isBlank()) return
+        historyStore.record(
+            HistoryEntry(
+                id = "thread:$tid",
+                type = HistoryType.THREAD,
+                title = title.ifBlank { "帖子详情" },
+                subtitle = "虎扑帖子",
+                target = tid,
+                viewedAt = System.currentTimeMillis(),
+            ),
+        )
+        navController.navigate(PoohuRoutes.threadWeb(tid, title.ifBlank { "帖子详情" }))
+    }
+
+    fun openHistoryEntry(entry: HistoryEntry) {
+        when (entry.type) {
+            HistoryType.MATCH -> if (entry.target.isNotBlank()) {
+                navController.navigate(PoohuRoutes.matchDetail(entry.target))
+            }
+
+            HistoryType.PLAYER -> if (entry.target.isNotBlank() && entry.secondary.isNotBlank()) {
+                navController.navigate(
+                    PoohuRoutes.ratingDetail(
+                        outBizType = entry.target,
+                        outBizNo = entry.secondary,
+                        name = entry.tertiary.ifBlank { entry.title },
+                    ),
+                )
+            }
+
+            HistoryType.THREAD -> openThread(entry.target, entry.title)
+        }
+    }
+
+    val openThreadCallback: (String, String) -> Unit = { tid, title -> openThread(tid, title) }
+    val openHistoryCallback: (HistoryEntry) -> Unit = { entry -> openHistoryEntry(entry) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -102,7 +153,27 @@ fun PoohuApp() {
                 route = TopLevelDestination.GAMES.route,
             ) {
                 GamesRoute(
-                    onOpenDetail = { url -> navController.navigate(PoohuRoutes.matchDetail(url)) },
+                    onOpenDetail = { match ->
+                        val url = match.detailUrl.orEmpty()
+                        if (url.isNotBlank()) {
+                            historyStore.record(
+                                HistoryEntry(
+                                    id = "match:$url",
+                                    type = HistoryType.MATCH,
+                                    title = "${match.home.name} vs ${match.away.name}",
+                                    subtitle = listOf(
+                                        match.league,
+                                        match.dateLabel,
+                                        match.startTime,
+                                        match.status.label,
+                                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                                    target = url,
+                                    viewedAt = System.currentTimeMillis(),
+                                ),
+                            )
+                            navController.navigate(PoohuRoutes.matchDetail(url))
+                        }
+                    },
                 )
             }
             composable(
@@ -118,6 +189,20 @@ fun PoohuApp() {
                     url = entry.arguments?.getString("url").orEmpty(),
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { target ->
+                        historyStore.record(
+                            HistoryEntry(
+                                id = "player:${target.outBizType}:${target.outBizNo}",
+                                type = HistoryType.PLAYER,
+                                title = target.name,
+                                subtitle = listOf(target.description, "球员评分")
+                                    .filter { !it.isNullOrBlank() }
+                                    .joinToString(" · "),
+                                target = target.outBizType,
+                                secondary = target.outBizNo,
+                                tertiary = target.name,
+                                viewedAt = System.currentTimeMillis(),
+                            ),
+                        )
                         navController.navigate(
                             PoohuRoutes.ratingDetail(
                                 outBizType = target.outBizType,
@@ -158,6 +243,65 @@ fun PoohuApp() {
                     onNavigateToSettings = { navController.navigate(PoohuRoutes.SETTINGS) },
                     onNavigateToAbout = { navController.navigate(PoohuRoutes.ABOUT) },
                     onNavigateToLogin = { navController.navigate(PoohuRoutes.LOGIN) },
+                    onNavigateToMyPosts = { navController.navigate(PoohuRoutes.MY_POSTS) },
+                    onNavigateToMyReplies = { navController.navigate(PoohuRoutes.MY_REPLIES) },
+                    onNavigateToMyFavorites = { navController.navigate(PoohuRoutes.MY_FAVORITES) },
+                    onNavigateToHistory = { navController.navigate(PoohuRoutes.HISTORY) },
+                )
+            }
+            composable(PoohuRoutes.MY_POSTS) {
+                MyContentRoute(
+                    type = ProfileContentType.POSTS,
+                    onBack = { navController.popBackStack() },
+                    onOpenLogin = { navController.navigate(PoohuRoutes.LOGIN) },
+                    onOpenThread = openThreadCallback,
+                    onOpenHistory = openHistoryCallback,
+                )
+            }
+            composable(PoohuRoutes.MY_REPLIES) {
+                MyContentRoute(
+                    type = ProfileContentType.REPLIES,
+                    onBack = { navController.popBackStack() },
+                    onOpenLogin = { navController.navigate(PoohuRoutes.LOGIN) },
+                    onOpenThread = openThreadCallback,
+                    onOpenHistory = openHistoryCallback,
+                )
+            }
+            composable(PoohuRoutes.MY_FAVORITES) {
+                MyContentRoute(
+                    type = ProfileContentType.FAVORITES,
+                    onBack = { navController.popBackStack() },
+                    onOpenLogin = { navController.navigate(PoohuRoutes.LOGIN) },
+                    onOpenThread = openThreadCallback,
+                    onOpenHistory = openHistoryCallback,
+                )
+            }
+            composable(PoohuRoutes.HISTORY) {
+                MyContentRoute(
+                    type = ProfileContentType.HISTORY,
+                    onBack = { navController.popBackStack() },
+                    onOpenLogin = { navController.navigate(PoohuRoutes.LOGIN) },
+                    onOpenThread = openThreadCallback,
+                    onOpenHistory = openHistoryCallback,
+                )
+            }
+            composable(
+                route = PoohuRoutes.THREAD_WEB,
+                arguments = listOf(
+                    navArgument("tid") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("title") {
+                        type = NavType.StringType
+                        defaultValue = "帖子详情"
+                    },
+                ),
+            ) { entry ->
+                HupuThreadWebRoute(
+                    tid = entry.arguments?.getString("tid").orEmpty(),
+                    title = entry.arguments?.getString("title").orEmpty(),
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(PoohuRoutes.LOGIN) {
