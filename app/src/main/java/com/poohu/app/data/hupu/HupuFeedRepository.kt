@@ -1,6 +1,7 @@
 package com.poohu.app.data.hupu
 
 import com.poohu.app.data.model.Post
+import com.poohu.app.data.model.PostAuthor
 import com.poohu.app.data.model.PostCategory
 import com.poohu.app.data.repository.FeedRepository
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,31 @@ class HupuFeedRepository : FeedRepository {
         interleave(rotated).distinctBy { it.id }
     }
 
+    override suspend fun getPostAuthor(postId: Long): PostAuthor? = withContext(Dispatchers.IO) {
+        if (postId <= 0) return@withContext null
+        val json = runCatching {
+            fetchText(
+                url = "https://bbs.hupu.com/api/v2/threads?tid=$postId",
+                accept = "application/json, text/plain, */*",
+            )
+        }.getOrNull()
+        if (json.isNullOrBlank()) return@withContext null
+        withContext(Dispatchers.Default) { parsePostAuthor(json) }
+    }
+
+    private fun parsePostAuthor(json: String): PostAuthor? {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        if (root.optInt("code", 0) != 200) return null
+        val author = root.optJSONObject("data")
+            ?.optJSONObject("thread")
+            ?.optJSONObject("author")
+            ?: return null
+        val name = clean(author.optString("puname")).ifEmpty { clean(author.optString("nickname")) }
+        if (name.isEmpty()) return null
+        val avatar = clean(author.optString("header")).ifEmpty { clean(author.optString("avatar")) }
+        return PostAuthor(name = name, avatar = avatar)
+    }
+
     private fun categoryBoards(category: PostCategory): List<String> = when (category) {
         PostCategory.WALKING_STREET -> listOf("/all-gambia")
         PostCategory.BASKETBALL -> listOf("/all-nba", "/all-cba")
@@ -53,18 +79,21 @@ class HupuFeedRepository : FeedRepository {
     }
 
     private suspend fun fetchBoard(path: String): List<Post> = withContext(Dispatchers.IO) {
-        val html = fetchHtml(path)
+        val html = fetchText(
+            url = "https://bbs.hupu.com$path",
+            accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        )
         if (html.isBlank()) return@withContext emptyList()
         withContext(Dispatchers.Default) { parseBoardThreads(html, path) }
     }
 
-    private fun fetchHtml(path: String): String {
-        val connection = (URL("https://bbs.hupu.com$path").openConnection() as HttpURLConnection).apply {
+    private fun fetchText(url: String, accept: String): String {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 8_000
             readTimeout = 12_000
             setRequestProperty("User-Agent", DESKTOP_UA)
-            setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            setRequestProperty("Accept", accept)
             setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
             setRequestProperty("Referer", "https://bbs.hupu.com/")
         }
@@ -98,7 +127,7 @@ class HupuFeedRepository : FeedRepository {
                     category = mapCategory(boardCategory, topicName, path),
                     title = title,
                     excerpt = cleanDesc(item.optString("desc")),
-                    author = "虎扑社区",
+                    author = "",
                     publishedAt = "",
                     views = 0,
                     replies = replies,

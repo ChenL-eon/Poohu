@@ -42,12 +42,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.poohu.app.data.hupu.HupuUrls
 import com.poohu.app.data.model.Post
 import com.poohu.app.data.model.PostCategory
 import com.poohu.app.ui.components.EmptyState
 import com.poohu.app.ui.components.InitialAvatar
 import com.poohu.app.ui.components.LoadingState
 import com.poohu.app.ui.components.SelectableChip
+import com.poohu.app.ui.matchdetail.RemoteAvatar
 import com.poohu.app.ui.util.formatCount
 
 @Composable
@@ -63,6 +65,7 @@ fun HomeRoute(
         onRetry = viewModel::retry,
         onDismissError = viewModel::dismissError,
         onPostClick = { post -> onOpenThread(post.id.toString(), post.title) },
+        onAuthorNeeded = viewModel::requestAuthor,
     )
 }
 
@@ -75,6 +78,7 @@ fun HomeScreen(
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
     onPostClick: (Post) -> Unit,
+    onAuthorNeeded: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -116,6 +120,9 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(uiState.posts, key = { it.id }) { post ->
+                        if (post.author.isBlank()) {
+                            LaunchedEffect(post.id) { onAuthorNeeded(post.id) }
+                        }
                         PostCard(
                             post = post,
                             showExcerpt = uiState.showExcerpt,
@@ -274,10 +281,19 @@ private fun PostCard(
             Spacer(Modifier.height(12.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                InitialAvatar(name = post.author, size = 20.dp)
+                val displayAuthor = post.author.ifBlank { "虎扑社区" }
+                if (post.avatar.isNotBlank()) {
+                    RemoteAvatar(
+                        url = HupuUrls.imageUrl(post.avatar),
+                        name = displayAuthor,
+                        size = 20.dp,
+                    )
+                } else {
+                    InitialAvatar(name = displayAuthor, size = 20.dp)
+                }
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = post.author,
+                    text = displayAuthor,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

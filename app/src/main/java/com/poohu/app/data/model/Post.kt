@@ -21,4 +21,12 @@ data class Post(
     val isHot: Boolean = false,
     /** 虎扑真实专区名，如「篮球资讯」「步行街主干道」；假数据可为空。 */
     val topic: String = "",
+    /** 作者头像地址，按需补齐；假数据可为空。 */
+    val avatar: String = "",
+)
+
+/** 列表帖子的作者信息（列表 SSR 不带作者，需要按 tid 单独补取）。 */
+data class PostAuthor(
+    val name: String,
+    val avatar: String = "",
 )
