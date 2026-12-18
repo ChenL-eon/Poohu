@@ -53,6 +53,7 @@ import androidx.navigation.navArgument
 import com.poohu.app.PoohuApplication
 import com.poohu.app.data.model.HistoryEntry
 import com.poohu.app.data.model.HistoryType
+import com.poohu.app.data.model.Match
 import com.poohu.app.ui.about.AboutRoute
 import com.poohu.app.ui.games.GamesRoute
 import com.poohu.app.ui.home.HomeRoute
@@ -100,6 +101,27 @@ fun PoohuApp() {
         navController.navigate(PoohuRoutes.threadDetail(tid, title.ifBlank { "帖子详情" }))
     }
 
+    fun openMatch(match: Match) {
+        val url = match.detailUrl.orEmpty()
+        if (url.isBlank()) return
+        historyStore.record(
+            HistoryEntry(
+                id = "match:$url",
+                type = HistoryType.MATCH,
+                title = "${match.home.name} vs ${match.away.name}",
+                subtitle = listOf(
+                    match.league,
+                    match.dateLabel,
+                    match.startTime,
+                    match.status.label,
+                ).filter { it.isNotBlank() }.joinToString(" · "),
+                target = url,
+                viewedAt = System.currentTimeMillis(),
+            ),
+        )
+        navController.navigate(PoohuRoutes.matchDetail(url))
+    }
+
     fun openHistoryEntry(entry: HistoryEntry) {
         when (entry.type) {
             HistoryType.MATCH -> if (entry.target.isNotBlank()) {
@@ -121,6 +143,7 @@ fun PoohuApp() {
     }
 
     val openThreadCallback: (String, String) -> Unit = { tid, title -> openThread(tid, title) }
+    val openMatchCallback: (Match) -> Unit = { match -> openMatch(match) }
     val openHistoryCallback: (HistoryEntry) -> Unit = { entry -> openHistoryEntry(entry) }
 
     Scaffold(
@@ -148,33 +171,16 @@ fun PoohuApp() {
                     ) { fullWidth -> fullWidth }
                 },
             ) {
-            composable(TopLevelDestination.HOME.route) { HomeRoute(onOpenThread = openThreadCallback) }
+            composable(TopLevelDestination.HOME.route) {
+                HomeRoute(
+                    onOpenThread = openThreadCallback,
+                    onOpenMatch = openMatchCallback,
+                )
+            }
             composable(
                 route = TopLevelDestination.GAMES.route,
             ) {
-                GamesRoute(
-                    onOpenDetail = { match ->
-                        val url = match.detailUrl.orEmpty()
-                        if (url.isNotBlank()) {
-                            historyStore.record(
-                                HistoryEntry(
-                                    id = "match:$url",
-                                    type = HistoryType.MATCH,
-                                    title = "${match.home.name} vs ${match.away.name}",
-                                    subtitle = listOf(
-                                        match.league,
-                                        match.dateLabel,
-                                        match.startTime,
-                                        match.status.label,
-                                    ).filter { it.isNotBlank() }.joinToString(" · "),
-                                    target = url,
-                                    viewedAt = System.currentTimeMillis(),
-                                ),
-                            )
-                            navController.navigate(PoohuRoutes.matchDetail(url))
-                        }
-                    },
-                )
+                GamesRoute(onOpenDetail = openMatchCallback)
             }
             composable(
                 route = PoohuRoutes.MATCH_DETAIL,

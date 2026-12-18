@@ -1,5 +1,6 @@
 package com.poohu.app.data.fake
 
+import com.poohu.app.data.model.HomeTab
 import com.poohu.app.data.model.Post
 import com.poohu.app.data.model.PostCategory
 import com.poohu.app.data.repository.FeedRepository
@@ -11,8 +12,15 @@ import kotlinx.coroutines.delay
  */
 class FakeFeedRepository : FeedRepository {
 
-    override suspend fun getPosts(category: PostCategory?): List<Post> {
+    override suspend fun getPosts(tab: HomeTab): List<Post> {
         delay(350)
+        val category = when (tab) {
+            HomeTab.RECOMMEND -> null
+            HomeTab.NBA, HomeTab.CBA -> PostCategory.BASKETBALL
+            HomeTab.FOOTBALL -> PostCategory.FOOTBALL
+            HomeTab.WALKING_STREET -> PostCategory.WALKING_STREET
+            HomeTab.GEAR -> PostCategory.GEAR
+        }
         val list = if (category == null) {
             SAMPLE_POSTS
         } else {

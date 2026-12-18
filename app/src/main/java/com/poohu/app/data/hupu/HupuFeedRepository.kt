@@ -1,5 +1,6 @@
 package com.poohu.app.data.hupu
 
+import com.poohu.app.data.model.HomeTab
 import com.poohu.app.data.model.Post
 import com.poohu.app.data.model.PostAuthor
 import com.poohu.app.data.model.PostCategory
@@ -32,11 +33,11 @@ class HupuFeedRepository : FeedRepository {
     /** 虎扑 WAF 下发的验证 Cookie（如 acw_tc），后续请求必须带上才能拿到正常页面 */
     private val wafCookies = ConcurrentHashMap<String, String>()
 
-    override suspend fun getPosts(category: PostCategory?): List<Post> = withContext(Dispatchers.IO) {
-        val paths = if (category == null) {
+    override suspend fun getPosts(tab: HomeTab): List<Post> = withContext(Dispatchers.IO) {
+        val paths = if (tab == HomeTab.RECOMMEND) {
             listOf(ROOT_PATH) + MIXED_BOARD_POOL.shuffled().take(MIXED_EXTRA_BOARDS)
         } else {
-            categoryBoards(category)
+            tabBoards(tab)
         }
         val lists = coroutineScope {
             paths.map { path ->
@@ -44,7 +45,7 @@ class HupuFeedRepository : FeedRepository {
             }.awaitAll()
         }.filter { it.isNotEmpty() }
         if (lists.isEmpty()) {
-            throw IOException("虎扑推荐加载失败，请检查网络后重试")
+            throw IOException("虎扑内容加载失败，请检查网络后重试")
         }
         val rotated = lists.map { rotateForDisplay(it) }
         interleave(rotated).distinctBy { it.id }
@@ -75,11 +76,13 @@ class HupuFeedRepository : FeedRepository {
         return PostAuthor(name = name, avatar = avatar)
     }
 
-    private fun categoryBoards(category: PostCategory): List<String> = when (category) {
-        PostCategory.WALKING_STREET -> listOf("/all-gambia")
-        PostCategory.BASKETBALL -> listOf("/all-nba", "/all-cba")
-        PostCategory.FOOTBALL -> listOf("/all-soccer", "/all-csl")
-        PostCategory.GEAR -> listOf("/all-gear")
+    private fun tabBoards(tab: HomeTab): List<String> = when (tab) {
+        HomeTab.RECOMMEND -> listOf(ROOT_PATH)
+        HomeTab.NBA -> listOf("/all-nba")
+        HomeTab.CBA -> listOf("/all-cba")
+        HomeTab.FOOTBALL -> listOf("/all-soccer", "/all-csl")
+        HomeTab.WALKING_STREET -> listOf("/all-gambia")
+        HomeTab.GEAR -> listOf("/all-gear")
     }
 
     private suspend fun fetchBoard(path: String): List<Post> = withContext(Dispatchers.IO) {
