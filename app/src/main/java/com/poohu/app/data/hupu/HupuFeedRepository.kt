@@ -25,8 +25,10 @@ import kotlin.random.Random
  * - `/` 是虎扑全站混合流；
  * - `/all-nba`、`/all-cba`、`/all-soccer` 等是各板块热帖流。
  *
- * 「推荐」每次固定抓全站混合流，再随机搭两个板块，并行抓取后交错合并并去重，
- * 既能覆盖全站内容，下拉刷新也会换一批。
+ * 「推荐」的做法：把全站热帖和若干板块页抓成一个约 200~300 条的池子缓存起来，
+ * 每次刷新/加载更多都从这个池子里往后切一批（30 条），走完一轮就重建池子。
+ * 同时每次刷新再从步行街的游标接口取 10 条全新帖子混进去——这是目前唯一支持真翻页的接口，
+ * 用来保证刷新后总有没见过的内容。
  * 固定分区（NBA/CBA/足球/步行街/装备）不做随机轮转或打乱，直接按 SSR 列表原顺序展示。
  */
 class HupuFeedRepository : FeedRepository {
@@ -34,12 +36,127 @@ class HupuFeedRepository : FeedRepository {
     /** 虎扑 WAF 下发的验证 Cookie（如 acw_tc），后续请求必须带上才能拿到正常页面 */
     private val wafCookies = ConcurrentHashMap<String, String>()
 
+    /** 推荐页池子：全站热帖 + 若干板块合并后的候选集合 */
+    private var recommendPool: List<Post> = emptyList()
+    private var recommendPoolAt = 0L
+
+    /** 推荐页游标：下一次从池子的第几条开始切窗口 */
+    private var recommendCursor = 0
+
+    /** 步行街游标接口的下一页位置，保证每次刷新都能拿到新帖 */
+    private var walkingCursor = ""
+
     override suspend fun getPosts(tab: HomeTab): List<Post> = withContext(Dispatchers.IO) {
-        val paths = if (tab == HomeTab.RECOMMEND) {
-            listOf(ROOT_PATH) + MIXED_BOARD_POOL.shuffled().take(MIXED_EXTRA_BOARDS)
-        } else {
-            tabBoards(tab)
+        when (tab) {
+            HomeTab.RECOMMEND -> recommendBatch(withFresh = true)
+            else -> fixedTabPosts(tab)
         }
+    }
+
+    override suspend fun getMorePosts(tab: HomeTab): List<Post> = withContext(Dispatchers.IO) {
+        if (tab != HomeTab.RECOMMEND) return@withContext emptyList()
+        recommendBatch(withFresh = false)
+    }
+
+    /** 推荐：取池子里的下一窗口，首屏/刷新额外混入步行街的最新帖。 */
+    private suspend fun recommendBatch(withFresh: Boolean): List<Post> {
+        val pool = ensureRecommendPool()
+        val window = takeRecommendWindow(pool)
+        if (!withFresh) return window
+        val fresh = runCatching { fetchWalkingStreetFresh() }.getOrElse { emptyList() }
+        if (fresh.isEmpty()) return window
+        // 新鲜内容插在前几条之后，既有热帖打头，也能明显看到新帖
+        val merged = ArrayList<Post>(window.size + fresh.size)
+        val seen = HashSet<Long>()
+        window.take(FRESH_INSERT_AFTER).forEach { if (seen.add(it.id)) merged.add(it) }
+        fresh.forEach { if (seen.add(it.id)) merged.add(it) }
+        window.drop(FRESH_INSERT_AFTER).forEach { if (seen.add(it.id)) merged.add(it) }
+        return merged
+    }
+
+    /**
+     * 取池子：缓存 10 分钟内直接复用；一轮窗口走完（游标回到 0）或过期时重建，
+     * 重建会重新随机挑板块，所以每轮内容都不一样。网络失败时继续用旧池子。
+     */
+    private suspend fun ensureRecommendPool(): List<Post> {
+        val now = System.currentTimeMillis()
+        if (recommendPool.isNotEmpty() && now - recommendPoolAt < POOL_TTL_MS) return recommendPool
+        val paths = listOf(ROOT_PATH) + MIXED_BOARD_POOL.shuffled().take(MIXED_EXTRA_BOARDS)
+        val lists = coroutineScope {
+            paths.map { path ->
+                async { runCatching { fetchBoard(path) }.getOrElse { emptyList() } }
+            }.awaitAll()
+        }.filter { it.isNotEmpty() }
+        if (lists.isEmpty()) {
+            if (recommendPool.isNotEmpty()) return recommendPool
+            throw IOException("虎扑内容加载失败，请检查网络后重试")
+        }
+        val merged = interleave(lists.map { rotateForDisplay(it) }).distinctBy { it.id }
+        recommendPool = merged
+        recommendPoolAt = now
+        recommendCursor = if (merged.isEmpty()) 0 else recommendCursor % merged.size
+        return merged
+    }
+
+    /** 从游标处切出 30 条（到尾部自动绕回），并把游标推进到下一批起点。 */
+    private fun takeRecommendWindow(pool: List<Post>): List<Post> {
+        if (pool.isEmpty()) return emptyList()
+        val count = minOf(WINDOW_SIZE, pool.size)
+        val out = ArrayList<Post>(count)
+        var index = recommendCursor % pool.size
+        repeat(count) {
+            out.add(pool[index])
+            index = (index + 1) % pool.size
+        }
+        recommendCursor = index
+        // 走完一轮就让池子过期，下次刷新重新抓，避免翻来覆去都是同一批
+        if (recommendCursor == 0) recommendPoolAt = 0L
+        return out
+    }
+
+    /** 步行街游标接口：每次取一页 10 条新帖，并记住下一页位置。 */
+    private fun fetchWalkingStreetFresh(): List<Post> {
+        val body = fetchText(
+            url = "https://m.hupu.com/api/v2/bbs/walkingStreet/threads?page=1&cursor=$walkingCursor",
+            accept = "application/json, text/plain, */*",
+        )
+        if (body.isBlank()) return emptyList()
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
+        if (root.optInt("code", 0) != 200) return emptyList()
+        val data = root.optJSONObject("data") ?: return emptyList()
+        clean(data.optString("cursor")).takeIf { it.isNotEmpty() }?.let { walkingCursor = it }
+        val items = data.optJSONArray("threadList") ?: return emptyList()
+        val result = ArrayList<Post>(items.length())
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val id = clean(item.optString("tid")).toLongOrNull() ?: continue
+            val title = cleanText(item.optString("title"))
+            if (title.isEmpty()) continue
+            val replies = item.optInt("replies", 0).coerceAtLeast(0)
+            result.add(
+                Post(
+                    id = id,
+                    category = PostCategory.WALKING_STREET,
+                    title = title,
+                    excerpt = "",
+                    author = clean(item.optString("userName")),
+                    avatar = clean(item.optString("userHeader")),
+                    publishedAt = clean(item.optString("time")),
+                    views = 0,
+                    replies = replies,
+                    likes = item.optInt("recommendCount", 0).coerceAtLeast(0),
+                    isPinned = false,
+                    isHot = replies >= HOT_REPLY_THRESHOLD,
+                    topic = clean(item.optString("topicName")).ifEmpty { "步行街" },
+                ),
+            )
+        }
+        return result
+    }
+
+    /** 固定分区：严格按虎扑 SSR 页面的原始顺序返回。 */
+    private suspend fun fixedTabPosts(tab: HomeTab): List<Post> {
+        val paths = tabBoards(tab)
         val lists = coroutineScope {
             paths.map { path ->
                 async { runCatching { fetchBoard(path) }.getOrElse { emptyList() } }
@@ -48,14 +165,8 @@ class HupuFeedRepository : FeedRepository {
         if (lists.isEmpty()) {
             throw IOException("虎扑内容加载失败，请检查网络后重试")
         }
-        if (tab == HomeTab.RECOMMEND) {
-            // 推荐保留随机轮转与交错打乱，让刷新能换一批内容
-            val rotated = lists.map { rotateForDisplay(it) }
-            interleave(rotated).distinctBy { it.id }
-        } else {
-            // 固定分区严格保持虎扑 SSR 页面顺序；足球多板块时按板块顺序拼接后去重
-            lists.flatten().distinctBy { it.id }
-        }
+        // 足球多板块时按板块顺序拼接后去重
+        return lists.flatten().distinctBy { it.id }
     }
 
     override suspend fun getPostAuthor(postId: Long): PostAuthor? = withContext(Dispatchers.IO) {
@@ -304,8 +415,15 @@ class HupuFeedRepository : FeedRepository {
 
     companion object {
         private const val ROOT_PATH = "/"
-        private const val MIXED_EXTRA_BOARDS = 2
+        /** 推荐池子额外抓几个板块（含全站热帖共 4 个页面，约 280 条候选） */
+        private const val MIXED_EXTRA_BOARDS = 3
         private const val HOT_REPLY_THRESHOLD = 1_000
+        /** 推荐每次返回的条数 */
+        private const val WINDOW_SIZE = 30
+        /** 步行街新帖插在第几条之后 */
+        private const val FRESH_INSERT_AFTER = 3
+        /** 池子复用时长；走完一轮会提前失效 */
+        private const val POOL_TTL_MS = 10 * 60 * 1000L
         private val MIXED_BOARD_POOL = listOf(
             "/all-nba",
             "/all-cba",

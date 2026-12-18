@@ -40,6 +40,9 @@ data class HomeUiState(
     val matchesError: String? = null,
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
+    /** 是否还能往后加载更多（目前只有「推荐」支持） */
+    val canLoadMore: Boolean = false,
+    val isLoadingMore: Boolean = false,
     /** 来自设置页：列表卡片是否显示摘要 */
     val showExcerpt: Boolean = true,
 ) {
@@ -162,10 +165,41 @@ class HomeViewModel(
                 state.copy(
                     isRefreshing = false,
                     posts = newPosts ?: state.posts,
+                    canLoadMore = newPosts != null && tab == HomeTab.RECOMMEND && newPosts.isNotEmpty(),
                     matches = newMatches ?: state.matches,
                     errorMessage = newsError,
                     matchesError = matchesError,
                 )
+            }
+        }
+    }
+
+    /** 滚到底部时追加下一批（推荐标签按窗口往后走）。 */
+    fun loadMore() {
+        val state = _uiState.value
+        if (state.isLoading || state.isRefreshing || state.isLoadingMore || !state.canLoadMore) return
+        val tab = state.selectedTab
+        _uiState.update { it.copy(isLoadingMore = true) }
+        viewModelScope.launch {
+            try {
+                val more = enrichAuthors(repository.getMorePosts(tab))
+                _uiState.update { current ->
+                    if (current.selectedTab != tab) {
+                        current.copy(isLoadingMore = false)
+                    } else {
+                        val known = current.posts.mapTo(HashSet()) { it.id }
+                        val appended = more.filter { known.add(it.id) }
+                        current.copy(
+                            posts = current.posts + appended,
+                            isLoadingMore = false,
+                            canLoadMore = appended.isNotEmpty(),
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isLoadingMore = false, canLoadMore = false) }
             }
         }
     }
@@ -208,6 +242,8 @@ class HomeViewModel(
                     it.copy(
                         isLoading = false,
                         posts = posts,
+                        canLoadMore = tab == HomeTab.RECOMMEND && posts.isNotEmpty(),
+                        isLoadingMore = false,
                         matches = matches,
                         matchesError = matchesError,
                         errorMessage = newsError,

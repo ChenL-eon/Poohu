@@ -42,6 +42,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,6 +96,7 @@ fun HomeRoute(
         onToggleTabVisible = viewModel::setTabVisible,
         onResetTabs = viewModel::resetTabs,
         onRefresh = viewModel::refresh,
+        onLoadMore = viewModel::loadMore,
         onRetry = viewModel::retry,
         onDismissError = viewModel::dismissError,
         onPostClick = { post -> onOpenThread(post.id.toString(), post.title) },
@@ -112,6 +115,7 @@ fun HomeScreen(
     onToggleTabVisible: (HomeTab, Boolean) -> Unit,
     onResetTabs: () -> Unit,
     onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
     onPostClick: (Post) -> Unit,
@@ -148,6 +152,18 @@ fun HomeScreen(
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             onDismissError()
         }
+    }
+
+    // 快到底部时自动追加下一批
+    val nearBottom by remember(listState) {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            layout.totalItemsCount > 0 && lastVisible >= layout.totalItemsCount - 3
+        }
+    }
+    LaunchedEffect(nearBottom, uiState.canLoadMore) {
+        if (nearBottom && uiState.canLoadMore) onLoadMore()
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -261,6 +277,19 @@ private fun HomeContentList(
                     showExcerpt = uiState.showExcerpt,
                     onClick = { onPostClick(post) },
                 )
+            }
+            if (uiState.isLoadingMore) {
+                item(key = "load_more") {
+                    Text(
+                        text = "加载更多…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
