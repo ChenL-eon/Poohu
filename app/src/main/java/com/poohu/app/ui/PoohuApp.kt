@@ -1,5 +1,7 @@
 package com.poohu.app.ui
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -63,6 +65,11 @@ fun PoohuApp() {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
+                // 底部导航切换及页面跳转不做默认淡入淡出，避免新旧页面叠加产生残影
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
             ) {
             composable(TopLevelDestination.HOME.route) { HomeRoute() }
             composable(
