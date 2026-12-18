@@ -42,14 +42,18 @@ class HupuFeedRepository : FeedRepository {
     private val wafCookies = ConcurrentHashMap<String, String>()
 
     /** 推荐页池子：全站热帖 + 若干板块合并后的候选集合 */
+    @Volatile
     private var recommendPool: List<Post> = emptyList()
+    @Volatile
     private var recommendPoolAt = 0L
     private val poolMutex = Mutex()
 
     /** 推荐页游标：下一次从池子的第几条开始切窗口 */
+    private val cursorMutex = Mutex()
     private var recommendCursor = 0
 
     /** 步行街游标接口的下一页位置，保证每次刷新都能拿到新帖 */
+    private val walkingMutex = Mutex()
     private var walkingCursor = ""
 
     override suspend fun getPosts(tab: HomeTab): List<Post> = withContext(Dispatchers.IO) {
@@ -106,67 +110,73 @@ class HupuFeedRepository : FeedRepository {
             val merged = interleave(lists.map { rotateForDisplay(it) }).distinctBy { it.id }
             recommendPool = merged
             recommendPoolAt = lockedNow
-            recommendCursor = if (merged.isEmpty()) 0 else recommendCursor % merged.size
+            cursorMutex.withLock {
+                recommendCursor = if (merged.isEmpty()) 0 else recommendCursor % merged.size
+            }
             merged
         }
     }
 
     /** 从游标处切出 30 条（到尾部自动绕回），并把游标推进到下一批起点。 */
-    private fun takeRecommendWindow(pool: List<Post>): List<Post> {
+    private suspend fun takeRecommendWindow(pool: List<Post>): List<Post> {
         if (pool.isEmpty()) return emptyList()
-        val count = minOf(WINDOW_SIZE, pool.size)
-        val out = ArrayList<Post>(count)
-        var index = recommendCursor % pool.size
-        repeat(count) {
-            out.add(pool[index])
-            index = (index + 1) % pool.size
+        return cursorMutex.withLock {
+            val count = minOf(WINDOW_SIZE, pool.size)
+            val out = ArrayList<Post>(count)
+            var index = recommendCursor % pool.size
+            repeat(count) {
+                out.add(pool[index])
+                index = (index + 1) % pool.size
+            }
+            recommendCursor = index
+            // 走完一轮就让池子过期，下次刷新重新抓，避免翻来覆去都是同一批
+            if (recommendCursor == 0) recommendPoolAt = 0L
+            out
         }
-        recommendCursor = index
-        // 走完一轮就让池子过期，下次刷新重新抓，避免翻来覆去都是同一批
-        if (recommendCursor == 0) recommendPoolAt = 0L
-        return out
     }
 
     /** 步行街游标接口：每次取一页 10 条新帖，并记住下一页位置。 */
-    private fun fetchWalkingStreetFresh(): List<Post> {
-        val body = fetchText(
-            url = "https://m.hupu.com/api/v2/bbs/walkingStreet/threads?page=1&cursor=$walkingCursor",
-            accept = "application/json, text/plain, */*",
-            timeoutBudgetMs = 3_000,
-        )
-        if (body.isBlank()) return emptyList()
-        val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
-        if (root.optInt("code", 0) != 200) return emptyList()
-        val data = root.optJSONObject("data") ?: return emptyList()
-        clean(data.optString("cursor")).takeIf { it.isNotEmpty() }?.let { walkingCursor = it }
-        val items = data.optJSONArray("threadList") ?: return emptyList()
-        val result = ArrayList<Post>(items.length())
-        for (i in 0 until items.length()) {
-            val item = items.optJSONObject(i) ?: continue
-            val id = clean(item.optString("tid")).toLongOrNull() ?: continue
-            val title = cleanText(item.optString("title"))
-            if (title.isEmpty()) continue
-            val replies = item.optInt("replies", 0).coerceAtLeast(0)
-            result.add(
-                Post(
-                    id = id,
-                    category = PostCategory.WALKING_STREET,
-                    title = title,
-                    excerpt = "",
-                    author = clean(item.optString("userName")),
-                    avatar = clean(item.optString("userHeader")),
-                    publishedAt = clean(item.optString("time")),
-                    views = 0,
-                    replies = replies,
-                    likes = item.optInt("recommendCount", 0).coerceAtLeast(0),
-                    isPinned = false,
-                    isHot = replies >= HOT_REPLY_THRESHOLD,
-                    topic = clean(item.optString("topicName")).ifEmpty { "步行街" },
-                    cover = walkingThumb(item.optJSONArray("picList")),
-                ),
+    private suspend fun fetchWalkingStreetFresh(): List<Post> {
+        return walkingMutex.withLock {
+            val body = fetchText(
+                url = "https://m.hupu.com/api/v2/bbs/walkingStreet/threads?page=1&cursor=$walkingCursor",
+                accept = "application/json, text/plain, */*",
+                timeoutBudgetMs = 3_000,
             )
+            if (body.isBlank()) return@withLock emptyList()
+            val root = runCatching { JSONObject(body) }.getOrNull() ?: return@withLock emptyList()
+            if (root.optInt("code", 0) != 200) return@withLock emptyList()
+            val data = root.optJSONObject("data") ?: return@withLock emptyList()
+            clean(data.optString("cursor")).takeIf { it.isNotEmpty() }?.let { walkingCursor = it }
+            val items = data.optJSONArray("threadList") ?: return@withLock emptyList()
+            val result = ArrayList<Post>(items.length())
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val id = clean(item.optString("tid")).toLongOrNull() ?: continue
+                val title = cleanText(item.optString("title"))
+                if (title.isEmpty()) continue
+                val replies = item.optInt("replies", 0).coerceAtLeast(0)
+                result.add(
+                    Post(
+                        id = id,
+                        category = PostCategory.WALKING_STREET,
+                        title = title,
+                        excerpt = "",
+                        author = clean(item.optString("userName")),
+                        avatar = clean(item.optString("userHeader")),
+                        publishedAt = clean(item.optString("time")),
+                        views = 0,
+                        replies = replies,
+                        likes = item.optInt("recommendCount", 0).coerceAtLeast(0),
+                        isPinned = false,
+                        isHot = replies >= HOT_REPLY_THRESHOLD,
+                        topic = clean(item.optString("topicName")).ifEmpty { "步行街" },
+                        cover = walkingThumb(item.optJSONArray("picList")),
+                    ),
+                )
+            }
+            result
         }
-        return result
     }
 
     /** 固定分区：严格按虎扑原始顺序返回（体育分区走官方频道资讯流，其余走社区 SSR 列表）。 */

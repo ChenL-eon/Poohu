@@ -36,11 +36,18 @@ object ThumbnailLoader {
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14; Poohu/1.0) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
     private const val MAX_DECODE_SIDE = 480
+    private const val MAX_DISK_CACHE_BYTES = 128L * 1024 * 1024
+    private const val PRUNE_BYTES_THRESHOLD = 8L * 1024 * 1024
+    private const val PRUNE_INTERVAL_MS = 60_000L
 
     private val memory = object : LruCache<String, Bitmap>(12 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int =
             (value.byteCount / 1024).coerceAtLeast(1)
     }
+
+    private val pruneLock = Any()
+    @Volatile private var lastPruneAt = 0L
+    @Volatile private var bytesWrittenSincePrune = 0L
 
     fun cached(url: String): Bitmap? = memory.get(url)
 
@@ -50,22 +57,69 @@ object ThumbnailLoader {
         memory.get(url)?.let { return it }
         return withContext(Dispatchers.IO) {
             memory.get(url)?.let { return@withContext it }
-            val file = File(cacheDir(context), sha1(url) + ".thumb")
-            val bytes = if (file.exists() && file.length() > 0) {
+            val dir = cacheDir(context)
+            val now = System.currentTimeMillis()
+            if (lastPruneAt == 0L) pruneDiskCache(dir, now)
+            val file = File(dir, sha1(url) + ".thumb")
+            val cachedBytes = if (file.exists() && file.length() > 0) {
                 runCatching { file.readBytes() }.getOrNull()
             } else {
                 null
-            } ?: download(url)?.also { data ->
-                runCatching {
-                    file.parentFile?.mkdirs()
-                    file.writeBytes(data)
+            }
+            if (cachedBytes != null) {
+                val cachedBitmap = decode(cachedBytes)
+                if (cachedBitmap != null) {
+                    runCatching { file.setLastModified(now) }
+                    memory.put(url, cachedBitmap)
+                    return@withContext cachedBitmap
                 }
-            } ?: return@withContext null
-            decode(bytes)?.also { memory.put(url, it) }
+                // 损坏或无法解码的旧缓存删掉后重新下载
+                runCatching { file.delete() }
+            }
+            val data = download(url) ?: return@withContext null
+            val bitmap = decode(data) ?: return@withContext null
+            val written = runCatching {
+                dir.mkdirs()
+                file.writeBytes(data)
+            }.isSuccess
+            if (written) {
+                bytesWrittenSincePrune += data.size.toLong()
+                val sincePrune = now - lastPruneAt
+                if (bytesWrittenSincePrune >= PRUNE_BYTES_THRESHOLD || sincePrune >= PRUNE_INTERVAL_MS) {
+                    pruneDiskCache(dir, now)
+                }
+            }
+            memory.put(url, bitmap)
+            bitmap
         }
     }
 
     private fun cacheDir(context: Context): File = File(context.cacheDir, "thumbs")
+
+    /** 按最近使用时间淘汰最旧缩略图，把磁盘缓存控制在 128MB 以内。 */
+    private fun pruneDiskCache(dir: File, now: Long) {
+        synchronized(pruneLock) {
+            if (now - lastPruneAt < PRUNE_INTERVAL_MS && bytesWrittenSincePrune < PRUNE_BYTES_THRESHOLD) return
+            val files = dir.listFiles { file -> file.isFile && file.name.endsWith(".thumb") }?.toList()
+                ?: run {
+                    lastPruneAt = now
+                    bytesWrittenSincePrune = 0L
+                    return
+                }
+            var total = 0L
+            for (file in files) total += file.length()
+            if (total > MAX_DISK_CACHE_BYTES) {
+                files.sortedBy { it.lastModified() }.forEach { file ->
+                    if (total > MAX_DISK_CACHE_BYTES) {
+                        val size = file.length()
+                        if (file.delete()) total -= size
+                    }
+                }
+            }
+            lastPruneAt = now
+            bytesWrittenSincePrune = 0L
+        }
+    }
 
     private fun download(url: String): ByteArray? = runCatching {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
