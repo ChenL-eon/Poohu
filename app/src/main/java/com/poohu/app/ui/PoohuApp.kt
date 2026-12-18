@@ -1,5 +1,6 @@
 package com.poohu.app.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -34,7 +35,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -67,6 +70,7 @@ import com.poohu.app.ui.profile.ProfileContentType
 import com.poohu.app.ui.profile.ProfileRoute
 import com.poohu.app.ui.settings.SettingsRoute
 import com.poohu.app.ui.thread.ThreadDetailRoute
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
  * 应用根界面：Scaffold + 底部导航 + NavHost。
@@ -145,6 +149,19 @@ fun PoohuApp() {
     val openThreadCallback: (String, String) -> Unit = { tid, title -> openThread(tid, title) }
     val openMatchCallback: (Match) -> Unit = { match -> openMatch(match) }
     val openHistoryCallback: (HistoryEntry) -> Unit = { entry -> openHistoryEntry(entry) }
+    val homeActionEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    var lastHomeTapAt by remember { mutableStateOf(0L) }
+
+    fun navigateTopLevel(destination: TopLevelDestination) {
+        navController.navigate(destination.route) {
+            // 始终回到起始页再切 tab，避免返回栈无限堆叠
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -175,6 +192,7 @@ fun PoohuApp() {
                 HomeRoute(
                     onOpenThread = openThreadCallback,
                     onOpenMatch = openMatchCallback,
+                    homeActionEvents = homeActionEvents,
                 )
             }
             composable(
@@ -340,13 +358,23 @@ fun PoohuApp() {
                 FloatingNavigationBar(
                     currentRoute = currentRoute,
                     onSelect = { destination ->
-                        navController.navigate(destination.route) {
-                            // 始终回到起始页再切 tab，避免返回栈无限堆叠
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
+                        val selected = currentRoute == destination.route
+                        if (destination == TopLevelDestination.HOME) {
+                            if (selected) {
+                                val now = SystemClock.uptimeMillis()
+                                if (lastHomeTapAt > 0L && now - lastHomeTapAt <= DOUBLE_TAP_MS) {
+                                    lastHomeTapAt = 0L
+                                    homeActionEvents.tryEmit(Unit)
+                                } else {
+                                    lastHomeTapAt = now
+                                }
+                            } else {
+                                lastHomeTapAt = 0L
+                                navigateTopLevel(destination)
                             }
-                            launchSingleTop = true
-                            restoreState = true
+                        } else if (!selected) {
+                            lastHomeTapAt = 0L
+                            navigateTopLevel(destination)
                         }
                     },
                 )
@@ -357,6 +385,7 @@ fun PoohuApp() {
 
 private const val PAGE_DURATION_MS = 260
 private const val NAV_BAR_DURATION_MS = 220
+private const val DOUBLE_TAP_MS = 320L
 
 /** 当前页面在底部导航中的位置，用于决定切换方向；非一级页面返回 null。 */
 private fun tabIndex(entry: NavBackStackEntry): Int? {
@@ -453,7 +482,7 @@ private fun FloatingNavigationBar(
                             label = "navItemIconScale",
                         )
                         Surface(
-                            onClick = { if (!selected) onSelect(destination) },
+                            onClick = { onSelect(destination) },
                             shape = RoundedCornerShape(24.dp),
                             color = Color.Transparent,
                             contentColor = contentColor,

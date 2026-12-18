@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,16 +75,20 @@ import com.poohu.app.ui.components.SelectableChip
 import com.poohu.app.ui.components.TeamLogoLoader
 import com.poohu.app.ui.matchdetail.RemoteAvatar
 import com.poohu.app.ui.util.formatCount
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 fun HomeRoute(
     onOpenThread: (String, String) -> Unit,
     onOpenMatch: (Match) -> Unit,
+    homeActionEvents: SharedFlow<Unit>,
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     HomeScreen(
         uiState = uiState,
+        homeActionEvents = homeActionEvents,
         onTabSelected = viewModel::selectTab,
         onMoveTab = viewModel::moveTab,
         onToggleTabVisible = viewModel::setTabVisible,
@@ -100,6 +106,7 @@ fun HomeRoute(
 @Composable
 fun HomeScreen(
     uiState: HomeUiState,
+    homeActionEvents: SharedFlow<Unit>,
     onTabSelected: (HomeTab) -> Unit,
     onMoveTab: (HomeTab, Int) -> Unit,
     onToggleTabVisible: (HomeTab, Boolean) -> Unit,
@@ -114,6 +121,26 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     var showTagEditor by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    var lastTab by remember { mutableStateOf(uiState.selectedTab) }
+
+    LaunchedEffect(uiState.selectedTab) {
+        if (lastTab != uiState.selectedTab) {
+            listState.scrollToItem(0)
+            lastTab = uiState.selectedTab
+        }
+    }
+
+    // 双击底部「首页」：在顶部时刷新当前标签，不在顶部时先回到顶部
+    LaunchedEffect(homeActionEvents) {
+        homeActionEvents.collectLatest {
+            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                onRefresh()
+            } else {
+                listState.animateScrollToItem(0)
+            }
+        }
+    }
 
     LaunchedEffect(uiState.errorMessage) {
         val message = uiState.errorMessage
@@ -145,6 +172,7 @@ fun HomeScreen(
                 uiState.isLoading -> LoadingState()
                 uiState.selectedTab.hasMatchSection -> HomeContentList(
                     uiState = uiState,
+                    listState = listState,
                     onPostClick = onPostClick,
                     onAuthorNeeded = onAuthorNeeded,
                     onMatchClick = onMatchClick,
@@ -157,6 +185,7 @@ fun HomeScreen(
                 uiState.posts.isEmpty() -> EmptyState("这个分类下还没有帖子")
                 else -> HomeContentList(
                     uiState = uiState,
+                    listState = listState,
                     onPostClick = onPostClick,
                     onAuthorNeeded = onAuthorNeeded,
                     onMatchClick = onMatchClick,
@@ -181,6 +210,7 @@ fun HomeScreen(
 @Composable
 private fun HomeContentList(
     uiState: HomeUiState,
+    listState: LazyListState,
     onPostClick: (Post) -> Unit,
     onAuthorNeeded: (Long) -> Unit,
     onMatchClick: (Match) -> Unit,
@@ -188,6 +218,7 @@ private fun HomeContentList(
 ) {
     val tab = uiState.selectedTab
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
