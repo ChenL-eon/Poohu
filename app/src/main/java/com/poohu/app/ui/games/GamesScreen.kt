@@ -193,7 +193,7 @@ fun GamesScreen(
                     },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 18.dp),
+                        .padding(end = 16.dp, bottom = 112.dp),
                 )
             }
         }
