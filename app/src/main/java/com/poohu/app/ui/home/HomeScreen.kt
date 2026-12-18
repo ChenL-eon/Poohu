@@ -88,7 +88,7 @@ fun HomeScreen(
                 uiState.posts.isEmpty() -> EmptyState("这个分类下还没有帖子")
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 112.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(uiState.posts, key = { it.id }) { post ->

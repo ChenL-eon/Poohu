@@ -55,31 +55,15 @@ fun PoohuApp() {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            if (isTopLevel) {
-                FloatingNavigationBar(
-                    currentRoute = currentRoute,
-                    onSelect = { destination ->
-                        navController.navigate(destination.route) {
-                            // 始终回到起始页再切 tab，避免返回栈无限堆叠
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                )
-            }
-        },
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = TopLevelDestination.HOME.route,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            NavHost(
+                navController = navController,
+                startDestination = TopLevelDestination.HOME.route,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
             composable(TopLevelDestination.HOME.route) { HomeRoute() }
             composable(
                 route = TopLevelDestination.GAMES.route,
@@ -159,16 +143,34 @@ fun PoohuApp() {
                 AboutRoute(onBack = { navController.popBackStack() })
             }
         }
+            if (isTopLevel) {
+                FloatingNavigationBar(
+                    currentRoute = currentRoute,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    onSelect = { destination ->
+                        navController.navigate(destination.route) {
+                            // 始终回到起始页再切 tab，避免返回栈无限堆叠
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun FloatingNavigationBar(
     currentRoute: String?,
+    modifier: Modifier = Modifier,
     onSelect: (TopLevelDestination) -> Unit,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 10.dp),

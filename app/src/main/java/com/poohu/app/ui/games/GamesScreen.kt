@@ -147,7 +147,7 @@ fun GamesScreen(
                     else -> LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 88.dp),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 112.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         uiState.sections.forEach { section ->
