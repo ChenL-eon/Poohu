@@ -44,9 +44,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -148,6 +151,8 @@ fun ThreadDetailScreen(
 ) {
     val detail = uiState.detail
     val context = LocalContext.current
+    // 全屏大图查看器状态：null 表示未打开
+    var imageViewer by remember { mutableStateOf<ImageViewerState?>(null) }
 
     fun runWithLogin(action: () -> Unit) {
         if (uiState.isLoggedIn) {
@@ -159,119 +164,134 @@ fun ThreadDetailScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            ThreadTopBar(
-                detail = detail,
-                fallbackTitle = fallbackTitle,
-                canRefresh = !uiState.isLoading && !uiState.isRefreshing,
-                onBack = onBack,
-                onRefresh = onRefresh,
-            )
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    uiState.isLoading && detail == null -> LoadingState()
+        CompositionLocalProvider(
+            LocalPostImageClick provides { urls, index ->
+                if (urls.isNotEmpty()) {
+                    imageViewer = ImageViewerState(urls, index.coerceIn(0, urls.lastIndex))
+                }
+            },
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                ThreadTopBar(
+                    detail = detail,
+                    fallbackTitle = fallbackTitle,
+                    canRefresh = !uiState.isLoading && !uiState.isRefreshing,
+                    onBack = onBack,
+                    onRefresh = onRefresh,
+                )
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        uiState.isLoading && detail == null -> LoadingState()
 
-                    uiState.errorMessage != null && detail == null -> ThreadErrorState(
-                        message = uiState.errorMessage,
-                        onRetry = onRetry,
-                    )
+                        uiState.errorMessage != null && detail == null -> ThreadErrorState(
+                            message = uiState.errorMessage,
+                            onRetry = onRetry,
+                        )
 
-                    detail == null -> EmptyState("帖子内容为空")
+                        detail == null -> EmptyState("帖子内容为空")
 
-                    else -> PullToRefreshBox(
-                        isRefreshing = uiState.isRefreshing,
-                        onRefresh = onRefresh,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        LazyColumn(
+                        else -> PullToRefreshBox(
+                            isRefreshing = uiState.isRefreshing,
+                            onRefresh = onRefresh,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            item(key = "thread-body") {
-                                ThreadBodyCard(detail = detail)
-                            }
-                            item(key = "replies-header") {
-                                RepliesHeader(
-                                    replyCount = detail.replyCount,
-                                    loadedPages = uiState.loadedPages,
-                                    totalPages = uiState.totalPages,
-                                )
-                            }
-                            if (uiState.replies.isNotEmpty()) {
-                                items(uiState.replies, key = { it.pid }) { reply ->
-                                    ReplyCard(
-                                        reply = reply,
-                                        onLight = { runWithLogin { onToggleLight(reply.pid) } },
-                                        onReply = {
-                                            runWithLogin {
-                                                onOpenComposer(ReplyTarget(reply.pid, reply.authorName))
-                                            }
-                                        },
-                                        onOpenFloor = { onOpenRootFloor(reply.pid) },
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                item(key = "thread-body") {
+                                    ThreadBodyCard(detail = detail)
+                                }
+                                item(key = "replies-header") {
+                                    RepliesHeader(
+                                        replyCount = detail.replyCount,
+                                        loadedPages = uiState.loadedPages,
+                                        totalPages = uiState.totalPages,
                                     )
                                 }
-                            } else {
-                                item(key = "empty-replies") {
-                                    Text(
-                                        text = "还没有回复",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 24.dp),
+                                if (uiState.replies.isNotEmpty()) {
+                                    items(uiState.replies, key = { it.pid }) { reply ->
+                                        ReplyCard(
+                                            reply = reply,
+                                            onLight = { runWithLogin { onToggleLight(reply.pid) } },
+                                            onReply = {
+                                                runWithLogin {
+                                                    onOpenComposer(ReplyTarget(reply.pid, reply.authorName))
+                                                }
+                                            },
+                                            onOpenFloor = { onOpenRootFloor(reply.pid) },
+                                        )
+                                    }
+                                } else {
+                                    item(key = "empty-replies") {
+                                        Text(
+                                            text = "还没有回复",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 24.dp),
+                                        )
+                                    }
+                                }
+                                item(key = "replies-footer") {
+                                    RepliesFooter(
+                                        isLoadingMore = uiState.isLoadingMore,
+                                        hasMore = uiState.hasMore && uiState.replies.isNotEmpty(),
+                                        totalCount = detail.replyCount,
+                                        onLoadMore = onLoadMore,
                                     )
                                 }
-                            }
-                            item(key = "replies-footer") {
-                                RepliesFooter(
-                                    isLoadingMore = uiState.isLoadingMore,
-                                    hasMore = uiState.hasMore && uiState.replies.isNotEmpty(),
-                                    totalCount = detail.replyCount,
-                                    onLoadMore = onLoadMore,
-                                )
                             }
                         }
                     }
                 }
+                if (detail != null) {
+                    ThreadBottomBar(
+                        isLocked = detail.isLocked,
+                        isCollected = uiState.isCollected,
+                        isCollecting = uiState.isCollecting,
+                        onCreateReply = {
+                            runWithLogin { onOpenComposer(null) }
+                        },
+                        onToggleCollect = {
+                            runWithLogin { onToggleCollect() }
+                        },
+                    )
+                }
             }
-            if (detail != null) {
-                ThreadBottomBar(
-                    isLocked = detail.isLocked,
-                    isCollected = uiState.isCollected,
-                    isCollecting = uiState.isCollecting,
-                    onCreateReply = {
-                        runWithLogin { onOpenComposer(null) }
-                    },
-                    onToggleCollect = {
-                        runWithLogin { onToggleCollect() }
-                    },
+
+            if (detail != null && uiState.floorStack.isNotEmpty()) {
+                FloorOverlay(
+                    uiState = uiState,
+                    onClose = onCloseFloor,
+                    onCloseAll = onCloseAllFloors,
+                    onBackLayer = onCloseFloor,
+                    onRetry = onRetryFloor,
+                    onLoadMore = onLoadMoreFloor,
+                    onLight = { pid -> runWithLogin { onToggleLight(pid) } },
+                    onReply = { target -> runWithLogin { onOpenComposer(target) } },
+                    onExpandSub = onOpenSubFloor,
+                )
+            }
+
+            uiState.composer?.let { composer ->
+                ReplyComposerOverlay(
+                    composer = composer,
+                    isSending = uiState.isSendingReply,
+                    onTextChange = onUpdateComposerText,
+                    onClose = onCloseComposer,
+                    onSend = onSendReply,
                 )
             }
         }
 
-        if (detail != null && uiState.floorStack.isNotEmpty()) {
-            FloorOverlay(
-                uiState = uiState,
-                onClose = onCloseFloor,
-                onCloseAll = onCloseAllFloors,
-                onBackLayer = onCloseFloor,
-                onRetry = onRetryFloor,
-                onLoadMore = onLoadMoreFloor,
-                onLight = { pid -> runWithLogin { onToggleLight(pid) } },
-                onReply = { target -> runWithLogin { onOpenComposer(target) } },
-                onExpandSub = onOpenSubFloor,
-            )
-        }
-
-        uiState.composer?.let { composer ->
-            ReplyComposerOverlay(
-                composer = composer,
-                isSending = uiState.isSendingReply,
-                onTextChange = onUpdateComposerText,
-                onClose = onCloseComposer,
-                onSend = onSendReply,
+        imageViewer?.let { viewer ->
+            PostImageViewer(
+                state = viewer,
+                onDismiss = { imageViewer = null },
             )
         }
     }

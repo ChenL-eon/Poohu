@@ -148,6 +148,7 @@ class HupuFeedRepository : FeedRepository {
                     isPinned = false,
                     isHot = replies >= HOT_REPLY_THRESHOLD,
                     topic = clean(item.optString("topicName")).ifEmpty { "步行街" },
+                    cover = walkingThumb(item.optJSONArray("picList")),
                 ),
             )
         }
@@ -294,10 +295,17 @@ class HupuFeedRepository : FeedRepository {
                     isPinned = false,
                     isHot = replies >= HOT_REPLY_THRESHOLD,
                     topic = topicName,
+                    cover = clean(item.optString("cover")).let { HupuUrls.imageUrl(it).orEmpty() },
                 ),
             )
         }
         return result
+    }
+
+    /** 步行街游标接口的缩略图：取 picList 第一张，换成虎扑列表同款 4:3 小图。 */
+    private fun walkingThumb(picList: JSONArray?): String {
+        val first = picList?.optJSONObject(0) ?: return ""
+        return HupuUrls.thumbnailUrl(clean(first.optString("url"))).orEmpty()
     }
 
     private fun mapCategory(boardCategory: String, topicName: String, path: String): PostCategory {

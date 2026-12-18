@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -289,6 +290,11 @@ fun ThreadRichContent(
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
     val primary = MaterialTheme.colorScheme.primary
+    val onImageClick = LocalPostImageClick.current
+    // 正文/回复里的图片按出现顺序编号，点击后可在大图查看器里左右切换
+    val imageUrls = remember(blocks) {
+        blocks.filterIsInstance<ThreadBlock.Image>().map { it.url }
+    }
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
@@ -328,14 +334,26 @@ fun ThreadRichContent(
                     )
                 }
 
-                is ThreadBlock.Image -> ThreadImage(url = block.url)
+                is ThreadBlock.Image -> {
+                    val index = imageUrls.indexOf(block.url)
+                    ThreadImage(
+                        url = block.url,
+                        onClick = onImageClick?.let { click ->
+                            { if (index >= 0) click(imageUrls, index) }
+                        },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-fun ThreadImage(url: String, modifier: Modifier = Modifier) {
+fun ThreadImage(
+    url: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     val bitmap by produceState(
         initialValue = ThreadImageLoader.cached(url),
         key1 = url,
@@ -366,14 +384,15 @@ fun ThreadImage(url: String, modifier: Modifier = Modifier) {
                 .width(maxWidth)
                 .height(targetHeight)
                 .clip(RoundedCornerShape(if (smallWidth != null) 8.dp else 10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             val image = bitmap
             if (image != null) {
                 Image(
                     bitmap = image.asImageBitmap(),
-                    contentDescription = null,
+                    contentDescription = "查看大图",
                     modifier = Modifier.width(maxWidth).height(targetHeight),
                     contentScale = ContentScale.Fit,
                 )
@@ -390,41 +409,52 @@ private fun intrinsicImageSize(url: String): Pair<Float, Float>? {
 }
 
 /** 帖子正文图片加载：限制解码尺寸并按字节计量缓存，避免大图占满内存。 */
-private object ThreadImageLoader {
-    private val cache = object : LruCache<String, Bitmap>(16 * 1024) {
+internal object ThreadImageLoader {
+    private const val BODY_MAX_SIDE = 1200
+    private const val VIEWER_MAX_SIDE = 2560
+    private const val VIEWER_KEY_PREFIX = "viewer:"
+
+    private val cache = object : LruCache<String, Bitmap>(20 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int =
             (value.byteCount / 1024).coerceAtLeast(1)
     }
 
     fun cached(url: String): Bitmap? = cache.get(url)
 
-    suspend fun load(url: String): Bitmap? = withContext(Dispatchers.IO) {
-        cache.get(url)?.let { return@withContext it }
-        runCatching {
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 15_000
-                setRequestProperty("Accept", "image/*")
-                setRequestProperty("Referer", "https://bbs.hupu.com/")
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14; Poohu/0.0.2) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
-                )
-            }
-            try {
-                if (connection.responseCode !in 200..299) return@runCatching null
-                val bytes = connection.inputStream.use { it.readBytes() }
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1200) {
-                    sample *= 2
+    /** 大图查看器用的高清版本（单独缓存键，避免复用正文的 1200px 缩略解码）。 */
+    fun cachedFull(url: String): Bitmap? = cache.get(VIEWER_KEY_PREFIX + url)
+
+    suspend fun load(url: String, maxSide: Int = BODY_MAX_SIDE, cacheKey: String = url): Bitmap? =
+        withContext(Dispatchers.IO) {
+            cache.get(cacheKey)?.let { return@withContext it }
+            runCatching {
+                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10_000
+                    readTimeout = 15_000
+                    setRequestProperty("Accept", "image/*")
+                    setRequestProperty("Referer", "https://bbs.hupu.com/")
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14; Poohu/0.0.2) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
+                    )
                 }
-                val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            } finally {
-                connection.disconnect()
-            }
-        }.getOrNull()?.also { cache.put(url, it) }
-    }
+                try {
+                    if (connection.responseCode !in 200..299) return@runCatching null
+                    val bytes = connection.inputStream.use { it.readBytes() }
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / sample > maxSide || bounds.outHeight / sample > maxSide) {
+                        sample *= 2
+                    }
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrNull()?.also { cache.put(cacheKey, it) }
+        }
+
+    suspend fun loadFull(url: String): Bitmap? =
+        load(url, maxSide = VIEWER_MAX_SIDE, cacheKey = VIEWER_KEY_PREFIX + url)
 }

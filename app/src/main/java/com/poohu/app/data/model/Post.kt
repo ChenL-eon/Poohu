@@ -23,6 +23,8 @@ data class Post(
     val topic: String = "",
     /** 作者头像地址，按需补齐；假数据可为空。 */
     val avatar: String = "",
+    /** 列表缩略图地址（虎扑 SSR 的 cover / 步行街首图），无图帖子为空。 */
+    val cover: String = "",
 )
 
 /** 列表帖子的作者信息（列表 SSR 不带作者，需要按 tid 单独补取）。 */

@@ -73,6 +73,7 @@ import com.poohu.app.data.model.Team
 import com.poohu.app.ui.components.EmptyState
 import com.poohu.app.ui.components.InitialAvatar
 import com.poohu.app.ui.components.LoadingState
+import com.poohu.app.ui.components.RemoteThumbnail
 import com.poohu.app.ui.components.SelectableChip
 import com.poohu.app.ui.components.TeamLogoLoader
 import com.poohu.app.ui.matchdetail.RemoteAvatar
@@ -758,23 +759,42 @@ private fun PostCard(
 
             Spacer(Modifier.height(8.dp))
 
-            Text(
-                text = post.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val cover = HupuUrls.imageUrl(post.cover)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = post.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
 
-            if (showExcerpt && post.excerpt.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = post.excerpt,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                    if (showExcerpt && post.excerpt.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = post.excerpt,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                // 有图帖子右侧展示 4:3 缩略图，位置与虎扑列表一致
+                if (!cover.isNullOrBlank()) {
+                    Spacer(Modifier.width(10.dp))
+                    RemoteThumbnail(
+                        url = cover,
+                        modifier = Modifier
+                            .width(104.dp)
+                            .height(78.dp),
+                        contentDescription = post.title,
+                    )
+                }
             }
 
             Spacer(Modifier.height(12.dp))

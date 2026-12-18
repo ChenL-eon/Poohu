@@ -59,7 +59,15 @@ object HupuUrls {
         if (trimmed.startsWith("http://", ignoreCase = true)) {
             return "https://" + trimmed.substring("http://".length)
         }
+        if (trimmed.startsWith("//")) return "https:$trimmed"
         return trimmed
+    }
+
+    /** 步行街游标接口给的 picList 原图带 `resize,w_690` 一类的处理参数，这里换成列表缩略图规格（4:3）。 */
+    fun thumbnailUrl(url: String?): String? {
+        val base = imageUrl(url)?.substringBefore('?') ?: return null
+        if (!base.startsWith("https://") && !base.startsWith("http://")) return null
+        return "$base?x-oss-process=image/resize,m_fill,w_320,h_240/format,jpg"
     }
 
     private fun encode(value: String): String =
