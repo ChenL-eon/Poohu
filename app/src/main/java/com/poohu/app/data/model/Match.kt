@@ -22,7 +22,10 @@ data class Team(
 data class Match(
     val id: String,
     val sport: Sport,
+    /** 展示用的赛事名称，例如「NBA常规赛」「英超联赛」 */
     val league: String,
+    /** 用于二级筛选的赛事归类，例如「NBA」「CBA」「英超」「世界杯」 */
+    val competition: String = league,
     val home: Team,
     val away: Team,
     val status: MatchStatus,

@@ -27,6 +27,10 @@ data class GamesUiState(
     val isLoading: Boolean = true,
     /** null 表示「全部」 */
     val selectedSport: Sport? = null,
+    /** 当前运动项目下可选的赛事（如篮球 → NBA、CBA） */
+    val competitions: List<String> = emptyList(),
+    /** null 表示该运动项目下「全部赛事」 */
+    val selectedCompetition: String? = null,
     val sections: List<MatchSection> = emptyList(),
     val isRefreshing: Boolean = false,
     /** 真实赛程不可用、当前展示的是 FakeMatchRepository 演示数据 */
@@ -42,7 +46,7 @@ class GamesViewModel(
     private val _uiState = MutableStateFlow(GamesUiState())
     val uiState: StateFlow<GamesUiState> = _uiState.asStateFlow()
 
-    /** 原始比赛列表，切换运动项目筛选时不需要重新请求 */
+    /** 原始比赛列表，切换筛选条件时不需要重新请求 */
     private var allMatches: List<Match> = emptyList()
 
     init {
@@ -51,10 +55,23 @@ class GamesViewModel(
 
     fun selectSport(sport: Sport?) {
         if (_uiState.value.selectedSport == sport) return
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val competitions = competitionsOf(allMatches, sport)
+            state.copy(
                 selectedSport = sport,
-                sections = buildSections(allMatches, sport),
+                competitions = competitions,
+                selectedCompetition = null,
+                sections = buildSections(allMatches, sport, null),
+            )
+        }
+    }
+
+    fun selectCompetition(competition: String?) {
+        if (_uiState.value.selectedCompetition == competition) return
+        _uiState.update { state ->
+            state.copy(
+                selectedCompetition = competition,
+                sections = buildSections(allMatches, state.selectedSport, competition),
             )
         }
     }
@@ -66,12 +83,16 @@ class GamesViewModel(
             try {
                 val matches = repository.getMatches()
                 allMatches = matches
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    val competitions = competitionsOf(matches, state.selectedSport)
+                    val competition = state.selectedCompetition?.takeIf { it in competitions }
+                    state.copy(
                         isRefreshing = false,
                         isDemoData = false,
                         errorMessage = null,
-                        sections = buildSections(matches, it.selectedSport),
+                        competitions = competitions,
+                        selectedCompetition = competition,
+                        sections = buildSections(matches, state.selectedSport, competition),
                     )
                 }
             } catch (e: CancellationException) {
@@ -100,11 +121,15 @@ class GamesViewModel(
             try {
                 val matches = repository.getMatches()
                 allMatches = matches
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    val competitions = competitionsOf(matches, state.selectedSport)
+                    val competition = state.selectedCompetition?.takeIf { it in competitions }
+                    state.copy(
                         isLoading = false,
                         isDemoData = false,
-                        sections = buildSections(matches, it.selectedSport),
+                        competitions = competitions,
+                        selectedCompetition = competition,
+                        sections = buildSections(matches, state.selectedSport, competition),
                     )
                 }
             } catch (e: CancellationException) {
@@ -113,23 +138,47 @@ class GamesViewModel(
                 // 真实赛程不可用（网络/接口变动）时退回演示数据，至少保证页面有内容可看
                 val demo = runCatching { fallbackRepository.getMatches() }.getOrElse { emptyList() }
                 allMatches = demo
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    val competitions = competitionsOf(demo, state.selectedSport)
+                    val competition = state.selectedCompetition?.takeIf { it in competitions }
+                    state.copy(
                         isLoading = false,
                         isDemoData = true,
                         errorMessage = "真实赛程加载失败，已显示演示数据",
-                        sections = buildSections(demo, it.selectedSport),
+                        competitions = competitions,
+                        selectedCompetition = competition,
+                        sections = buildSections(demo, state.selectedSport, competition),
                     )
                 }
             }
         }
     }
 
+    /** 某个运动项目下实际出现的赛事归类，常见赛事按固定顺序排在前面，其余按名称排序。 */
+    private fun competitionsOf(matches: List<Match>, sport: Sport?): List<String> {
+        if (sport == null) return emptyList()
+        val present = matches.asSequence()
+            .filter { it.sport == sport }
+            .map { it.competition.ifBlank { "其他" } }
+            .distinct()
+            .toList()
+        val preferred = COMPETITION_ORDER.filter { it in present }
+        val others = present.filter { it !in COMPETITION_ORDER }.sorted()
+        return preferred + others
+    }
+
     /**
      * 分组顺序：进行中 → 未开始（按日期分组，组内按开赛时间）→ 已结束（最近的排前面）。
      */
-    private fun buildSections(matches: List<Match>, sport: Sport?): List<MatchSection> {
-        val filtered = if (sport == null) matches else matches.filter { it.sport == sport }
+    private fun buildSections(
+        matches: List<Match>,
+        sport: Sport?,
+        competition: String?,
+    ): List<MatchSection> {
+        val filtered = matches.asSequence()
+            .filter { sport == null || it.sport == sport }
+            .filter { competition == null || it.competition.ifBlank { "其他" } == competition }
+            .toList()
         val live = filtered.filter { it.status == MatchStatus.LIVE }.sortedBy { it.startTimeMillis }
         val upcoming = filtered
             .filter { it.status == MatchStatus.UPCOMING }
@@ -148,6 +197,10 @@ class GamesViewModel(
     }
 
     companion object {
+        private val COMPETITION_ORDER = listOf(
+            "NBA", "CBA", "WNBA", "英超", "世界杯", "中超", "西甲", "意甲", "德甲", "法甲", "欧冠",
+        )
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val container = appContainer()

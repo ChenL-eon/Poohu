@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,6 +60,7 @@ fun GamesRoute(viewModel: GamesViewModel = viewModel(factory = GamesViewModel.Fa
     GamesScreen(
         uiState = uiState,
         onSportSelected = viewModel::selectSport,
+        onCompetitionSelected = viewModel::selectCompetition,
         onRefresh = viewModel::refresh,
     )
 }
@@ -68,6 +70,7 @@ fun GamesRoute(viewModel: GamesViewModel = viewModel(factory = GamesViewModel.Fa
 fun GamesScreen(
     uiState: GamesUiState,
     onSportSelected: (Sport?) -> Unit,
+    onCompetitionSelected: (String?) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -94,6 +97,14 @@ fun GamesScreen(
         }
 
         SportRow(selected = uiState.selectedSport, onSelected = onSportSelected)
+
+        if (uiState.competitions.isNotEmpty()) {
+            LeagueRow(
+                competitions = uiState.competitions,
+                selected = uiState.selectedCompetition,
+                onSelected = onCompetitionSelected,
+            )
+        }
 
         if (uiState.isDemoData) {
             DemoDataBanner(
@@ -149,6 +160,40 @@ private fun SportRow(
                 text = sport?.label ?: "全部",
                 selected = sport == selected,
                 onClick = { onSelected(sport) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LeagueRow(
+    competitions: List<String>,
+    selected: String?,
+    onSelected: (String?) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "competition-all") {
+            SelectableChip(
+                text = "全部赛事",
+                selected = selected == null,
+                onClick = { onSelected(null) },
+            )
+        }
+        items(
+            count = competitions.size,
+            key = { index -> "competition-${competitions[index]}" },
+        ) { index ->
+            val competition = competitions[index]
+            SelectableChip(
+                text = competition,
+                selected = selected == competition,
+                onClick = { onSelected(competition) },
             )
         }
     }

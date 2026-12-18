@@ -110,6 +110,7 @@ object HupuScheduleParser {
             id = raw.id,
             sport = sport,
             league = raw.league.ifBlank { "比赛" },
+            competition = competitionOf(raw.league),
             home = teamOf(raw.homeName ?: "待定"),
             away = teamOf(raw.awayName ?: "待定"),
             status = status,
@@ -122,6 +123,29 @@ object HupuScheduleParser {
             startTimeMillis = raw.startTimeMillis,
         )
     }
+
+    /** 把虎扑的赛事介绍文案（如「NBA常规赛」「英超联赛」）归类成筛选用的赛事名。 */
+    fun competitionOf(league: String): String {
+        val text = league.trim()
+        if (text.isEmpty()) return "其他"
+        return COMPETITION_RULES.firstOrNull { (_, regex) -> regex.containsMatchIn(text) }?.first
+            ?: text
+    }
+
+    private val COMPETITION_RULES = listOf(
+        "NBA" to Regex("NBA", RegexOption.IGNORE_CASE),
+        "CBA" to Regex("CBA", RegexOption.IGNORE_CASE),
+        "英超" to Regex("英超|Premier League", RegexOption.IGNORE_CASE),
+        "世界杯" to Regex("世界杯"),
+        "中超" to Regex("中超"),
+        "西甲" to Regex("西甲"),
+        "意甲" to Regex("意甲"),
+        "德甲" to Regex("德甲"),
+        "法甲" to Regex("法甲"),
+        "欧冠" to Regex("欧冠"),
+        "欧联" to Regex("欧联"),
+        "亚冠" to Regex("亚冠"),
+    )
 
     fun formatDateLabel(date: LocalDate, today: LocalDate): String = when (date) {
         today -> "今天"
