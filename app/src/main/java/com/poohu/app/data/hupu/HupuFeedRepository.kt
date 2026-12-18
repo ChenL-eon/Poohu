@@ -14,6 +14,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 /**
@@ -27,6 +28,9 @@ import kotlin.random.Random
  * 既能覆盖全站内容，下拉刷新也会换一批。各分类页抓取对应板块并合并。
  */
 class HupuFeedRepository : FeedRepository {
+
+    /** 虎扑 WAF 下发的验证 Cookie（如 acw_tc），后续请求必须带上才能拿到正常页面 */
+    private val wafCookies = ConcurrentHashMap<String, String>()
 
     override suspend fun getPosts(category: PostCategory?): List<Post> = withContext(Dispatchers.IO) {
         val paths = if (category == null) {
@@ -88,22 +92,56 @@ class HupuFeedRepository : FeedRepository {
     }
 
     private fun fetchText(url: String, accept: String): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8_000
-            readTimeout = 12_000
-            setRequestProperty("User-Agent", DESKTOP_UA)
-            setRequestProperty("Accept", accept)
-            setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
-            setRequestProperty("Referer", "https://bbs.hupu.com/")
+        repeat(2) { attempt ->
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 12_000
+                setRequestProperty("User-Agent", DESKTOP_UA)
+                setRequestProperty("Accept", accept)
+                setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
+                setRequestProperty("Referer", "https://bbs.hupu.com/")
+                cookieHeader().takeIf { it.isNotEmpty() }?.let { setRequestProperty("Cookie", it) }
+            }
+            val body = try {
+                val code = connection.responseCode
+                storeResponseCookies(connection)
+                if (code in 200..299) {
+                    connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } else {
+                    ""
+                }
+            } finally {
+                connection.disconnect()
+            }
+            if (!isWafChallenge(body) || attempt == 1) return body
+            // 首次命中阿里云 WAF：响应已下发 acw_tc 等 Cookie，带上 Cookie 再请求一次
         }
-        return try {
-            if (connection.responseCode !in 200..299) return ""
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            connection.disconnect()
+        return ""
+    }
+
+    private fun cookieHeader(): String =
+        wafCookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+
+    private fun storeResponseCookies(connection: HttpURLConnection) {
+        val fields = connection.headerFields ?: return
+        for ((name, values) in fields) {
+            if (!name.equals("Set-Cookie", ignoreCase = true)) continue
+            values?.forEach { raw ->
+                val first = raw.substringBefore(';').trim()
+                val idx = first.indexOf('=')
+                if (idx > 0) {
+                    val key = first.substring(0, idx).trim()
+                    val value = first.substring(idx + 1).trim()
+                    if (key.isNotEmpty() && value.isNotEmpty()) wafCookies[key] = value
+                }
+            }
         }
     }
+
+    private fun isWafChallenge(body: String): Boolean =
+        body.contains("aliyun_waf", ignoreCase = true) ||
+            body.contains("aliyunCaptcha", ignoreCase = true)
 
     private fun parseBoardThreads(html: String, path: String): List<Post> {
         val root = extractDollarData(html) ?: return emptyList()
