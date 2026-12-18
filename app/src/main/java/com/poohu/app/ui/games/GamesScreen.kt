@@ -195,7 +195,7 @@ fun GamesScreen(
 
 @Composable
 private fun TodayLocateButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val iconColor = MaterialTheme.colorScheme.onSurface
+    val iconColor = MaterialTheme.colorScheme.primary
     Surface(
         onClick = onClick,
         modifier = modifier.size(48.dp),
