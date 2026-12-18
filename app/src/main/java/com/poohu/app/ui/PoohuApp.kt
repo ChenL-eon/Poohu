@@ -34,6 +34,7 @@ import com.poohu.app.ui.games.GamesRoute
 import com.poohu.app.ui.home.HomeRoute
 import com.poohu.app.ui.login.LoginRoute
 import com.poohu.app.ui.matchdetail.MatchDetailRoute
+import com.poohu.app.ui.matchdetail.PlayerRatingRoute
 import com.poohu.app.ui.navigation.PoohuRoutes
 import com.poohu.app.ui.navigation.TopLevelDestination
 import com.poohu.app.ui.profile.ProfileRoute
@@ -99,6 +100,40 @@ fun PoohuApp() {
                 MatchDetailRoute(
                     url = entry.arguments?.getString("url").orEmpty(),
                     onBack = { navController.popBackStack() },
+                    onOpenPlayer = { target ->
+                        navController.navigate(
+                            PoohuRoutes.ratingDetail(
+                                outBizType = target.outBizType,
+                                outBizNo = target.outBizNo,
+                                name = target.name,
+                            ),
+                        )
+                    },
+                )
+            }
+            composable(
+                route = PoohuRoutes.RATING_DETAIL,
+                arguments = listOf(
+                    navArgument("type") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("no") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("name") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                ),
+            ) { entry ->
+                PlayerRatingRoute(
+                    outBizType = entry.arguments?.getString("type").orEmpty(),
+                    outBizNo = entry.arguments?.getString("no").orEmpty(),
+                    name = entry.arguments?.getString("name").orEmpty(),
+                    onBack = { navController.popBackStack() },
+                    onOpenLogin = { navController.navigate(PoohuRoutes.LOGIN) },
                 )
             }
             composable(TopLevelDestination.PROFILE.route) {

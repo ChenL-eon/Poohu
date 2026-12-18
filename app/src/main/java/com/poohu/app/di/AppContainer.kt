@@ -4,6 +4,7 @@ import android.content.Context
 import com.poohu.app.data.fake.FakeFeedRepository
 import com.poohu.app.data.fake.FakeMatchRepository
 import com.poohu.app.data.fake.FakeUserRepository
+import com.poohu.app.data.hupu.HupuCommunityRepository
 import com.poohu.app.data.hupu.HupuCookieSession
 import com.poohu.app.data.remote.GitHubUpdateRepository
 import com.poohu.app.data.remote.HupuMatchRepository
@@ -28,6 +29,7 @@ interface AppContainer {
     val settingsRepository: SettingsRepository
     val updateRepository: UpdateRepository
     val cookieSession: HupuCookieSession
+    val communityRepository: HupuCommunityRepository
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -42,4 +44,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     }
     override val updateRepository: UpdateRepository by lazy { GitHubUpdateRepository() }
     override val cookieSession: HupuCookieSession by lazy { HupuCookieSession(appContext) }
+    override val communityRepository: HupuCommunityRepository by lazy {
+        HupuCommunityRepository(cookieSession)
+    }
 }

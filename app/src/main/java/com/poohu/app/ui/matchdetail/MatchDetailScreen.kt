@@ -1,182 +1,227 @@
 package com.poohu.app.ui.matchdetail
 
-import android.annotation.SuppressLint
-import android.graphics.Bitmap
-import android.view.ViewGroup
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import com.poohu.app.PoohuApplication
-import com.poohu.app.data.hupu.HupuUrls
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.poohu.app.data.model.RatingTarget
 import com.poohu.app.ui.components.EmptyState
+import com.poohu.app.ui.components.LoadingState
 
 /**
- * 比赛数据详情：展示虎扑官方详情 H5（实时比分、球员评分、技术统计、阵容等）。
- * 使用赛程接口里的 scoreItemKey 拼出地址，加载前把本机保存的登录 Cookie 写回 WebView。
+ * 比赛详情：原生展示虎扑评分树里的球员列表。
+ * 点击球员进入评分与社区讨论页；不再依赖内嵌 WebView。
  */
 @Composable
 fun MatchDetailRoute(
     url: String,
     onBack: () -> Unit,
+    onOpenPlayer: (RatingTarget) -> Unit,
 ) {
+    val uri = remember(url) { runCatching { Uri.parse(url) }.getOrNull() }
+    val outBizType = remember(uri) { uri?.getQueryParameter("outBizType").orEmpty() }
+    val outBizNo = remember(uri) { uri?.getQueryParameter("outBizNo").orEmpty() }
+
+    if (outBizType.isBlank() || outBizNo.isBlank()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            DetailTopBar(title = "比赛详情", subtitle = null, onBack = onBack)
+            EmptyState("暂无比赛评分")
+        }
+        return
+    }
+
+    val viewModel: MatchDetailViewModel = viewModel(
+        key = "match-$outBizType-$outBizNo",
+        factory = MatchDetailViewModel.factory(outBizType, outBizNo),
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val container = remember(context) {
-        (context.applicationContext as PoohuApplication).container
-    }
-
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    var progress by remember { mutableIntStateOf(0) }
-    var canGoBack by remember { mutableStateOf(false) }
-
-    BackHandler {
-        if (canGoBack) webView?.goBack() else onBack()
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            webView?.let { view ->
-                view.stopLoading()
-                (view.parent as? ViewGroup)?.removeView(view)
-                view.destroy()
-            }
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            viewModel.dismissError()
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
+    MatchDetailScreen(
+        uiState = uiState,
+        onBack = onBack,
+        onRetry = viewModel::retry,
+        onOpenPlayer = onOpenPlayer,
+    )
+}
+
+@Composable
+fun MatchDetailScreen(
+    uiState: MatchDetailUiState,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenPlayer: (RatingTarget) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        DetailTopBar(
+            title = uiState.detail?.title ?: "比赛详情",
+            subtitle = "球员评分 · 虎扑社区讨论",
+            onBack = onBack,
+        )
+        when {
+            uiState.isLoading -> LoadingState()
+            uiState.detail == null -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "比赛评分暂时加载失败",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onRetry) { Text("重试") }
+                }
+            }
+            uiState.detail.targets.isEmpty() -> EmptyState("这场比赛暂时没有评分对象")
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        val desc = uiState.detail.description
+                        if (!desc.isNullOrBlank()) {
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "比赛详情",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "数据来自虎扑官方详情页",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "点击球员打分、看评论和回复",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
-                if (loading && progress in 0..99) {
-                    LinearProgressIndicator(
-                        progress = { progress / 100f },
-                        modifier = Modifier.fillMaxWidth(),
+                itemsIndexed(
+                    items = uiState.detail.targets,
+                    key = { _, target -> "${target.outBizType}:${target.outBizNo}" },
+                ) { index, target ->
+                    TargetCard(
+                        rank = index + 1,
+                        target = target,
+                        onClick = { onOpenPlayer(target) },
                     )
                 }
             }
         }
-
-        if (url.isBlank()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                EmptyState("演示数据暂无比赛详情")
-            }
-            return@Column
-        }
-
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                container.cookieSession.restore()
-                createDetailWebView(
-                    context = ctx,
-                    onProgress = { value ->
-                        progress = value
-                        loading = value < 100
-                    },
-                    onPageFinished = { view ->
-                        loading = false
-                        canGoBack = view.canGoBack()
-                    },
-                ).also { created ->
-                    webView = created
-                    created.loadUrl(url)
-                }
-            },
-        )
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
-private fun createDetailWebView(
-    context: android.content.Context,
-    onProgress: (Int) -> Unit,
-    onPageFinished: (WebView) -> Unit,
-): WebView {
-    val cookieManager = CookieManager.getInstance().apply { setAcceptCookie(true) }
-    return WebView(context).apply {
-        settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            userAgentString = userAgentString + " Poohu/0.0.2"
-        }
-        cookieManager.setAcceptThirdPartyCookies(this, true)
-        webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                onProgress(newProgress)
+@Composable
+private fun TargetCard(
+    rank: Int,
+    target: RatingTarget,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = rank.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(22.dp),
+            )
+            RemoteAvatar(url = target.imageUrl, name = target.name, size = 48.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = target.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!target.description.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = target.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "评论 ${target.commentCount}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-        }
-        webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val target = request?.url?.toString()
-                return !HupuUrls.isTrustedWebUrl(target)
-            }
-
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                super.onPageStarted(view, url, favicon)
-                onProgress(0)
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                onPageFinished(view ?: this@apply)
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = target.displayScore,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = "${target.scoreCount} 人评分",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
