@@ -42,9 +42,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.poohu.app.data.hupu.HupuUrls
+import com.poohu.app.data.model.HupuSpaceUser
+import com.poohu.app.ui.matchdetail.RemoteAvatar
 
 private data class ProfileMenuItem(
     val title: String,
@@ -82,6 +86,7 @@ fun ProfileRoute(
         onNavigateToMyFavorites = onNavigateToMyFavorites,
         onNavigateToHistory = onNavigateToHistory,
         onLogout = viewModel::logout,
+        onRetryLoadUser = viewModel::retryLoadUser,
     )
 }
 
@@ -96,6 +101,7 @@ fun ProfileScreen(
     onNavigateToMyFavorites: () -> Unit,
     onNavigateToHistory: () -> Unit,
     onLogout: () -> Unit,
+    onRetryLoadUser: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -129,8 +135,12 @@ fun ProfileScreen(
         item {
             AccountCard(
                 isLoggedIn = uiState.isLoggedIn,
+                user = uiState.user,
+                isLoadingUser = uiState.isLoadingUser,
+                userError = uiState.userError,
                 onLoginClick = onNavigateToLogin,
                 onLogoutClick = { showLogoutDialog = true },
+                onRetryLoadUser = onRetryLoadUser,
             )
         }
         item {
@@ -183,9 +193,20 @@ fun ProfileScreen(
 @Composable
 private fun AccountCard(
     isLoggedIn: Boolean,
+    user: HupuSpaceUser?,
+    isLoadingUser: Boolean,
+    userError: String?,
     onLoginClick: () -> Unit,
     onLogoutClick: () -> Unit,
+    onRetryLoadUser: () -> Unit,
 ) {
+    val displayName = when {
+        !isLoggedIn -> "未登录虎扑"
+        user?.name?.isNotBlank() == true -> user.name
+        isLoadingUser -> "正在获取账号信息…"
+        else -> "已登录虎扑"
+    }
+    val canRetry = isLoggedIn && !isLoadingUser && userError != null
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -197,21 +218,41 @@ private fun AccountCard(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            if (isLoggedIn) {
+                RemoteAvatar(
+                    url = HupuUrls.imageUrl(user?.avatar),
+                    name = user?.name.orEmpty().ifBlank { "虎" },
+                    size = 48.dp,
+                )
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (canRetry) Modifier.clickable(onClick = onRetryLoadUser) else Modifier,
+                    ),
+            ) {
                 Text(
-                    text = if (isLoggedIn) "已登录虎扑" else "未登录虎扑",
+                    text = displayName,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (isLoggedIn) {
-                        "登录状态已加密保存在本机，可随时退出"
-                    } else {
-                        "登录在虎扑官方页面完成，仅保存登录 Cookie"
+                    text = when {
+                        !isLoggedIn -> "登录在虎扑官方页面完成，仅保存登录 Cookie"
+                        userError != null -> "$userError，点击重试"
+                        else -> "登录状态已加密保存在本机，可随时退出"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isLoggedIn && userError != null) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
             Spacer(Modifier.width(10.dp))
