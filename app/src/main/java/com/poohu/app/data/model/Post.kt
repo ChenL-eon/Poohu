@@ -19,4 +19,6 @@ data class Post(
     val likes: Int,
     val isPinned: Boolean = false,
     val isHot: Boolean = false,
+    /** 虎扑真实专区名，如「篮球资讯」「步行街主干道」；假数据可为空。 */
+    val topic: String = "",
 )

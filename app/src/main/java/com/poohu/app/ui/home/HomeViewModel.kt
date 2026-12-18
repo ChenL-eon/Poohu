@@ -66,9 +66,15 @@ class HomeViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(isRefreshing = false, errorMessage = "刷新失败，请稍后再试") }
+                _uiState.update {
+                    it.copy(isRefreshing = false, errorMessage = errorMessageOf(e, "刷新失败，请稍后再试"))
+                }
             }
         }
+    }
+
+    fun retry() {
+        loadPosts(showLoading = true)
     }
 
     fun dismissError() {
@@ -85,10 +91,15 @@ class HomeViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = "加载失败，请稍后再试") }
+                _uiState.update {
+                    it.copy(isLoading = false, errorMessage = errorMessageOf(e, "加载失败，请稍后再试"))
+                }
             }
         }
     }
+
+    private fun errorMessageOf(e: Exception, fallback: String): String =
+        e.message?.takeIf { it.isNotBlank() } ?: fallback
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {

@@ -148,7 +148,7 @@ fun PoohuApp() {
                     ) { fullWidth -> fullWidth }
                 },
             ) {
-            composable(TopLevelDestination.HOME.route) { HomeRoute() }
+            composable(TopLevelDestination.HOME.route) { HomeRoute(onOpenThread = openThreadCallback) }
             composable(
                 route = TopLevelDestination.GAMES.route,
             ) {

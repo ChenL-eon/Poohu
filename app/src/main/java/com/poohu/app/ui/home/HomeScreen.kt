@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -49,12 +51,18 @@ import com.poohu.app.ui.components.SelectableChip
 import com.poohu.app.ui.util.formatCount
 
 @Composable
-fun HomeRoute(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)) {
+fun HomeRoute(
+    onOpenThread: (String, String) -> Unit,
+    viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     HomeScreen(
         uiState = uiState,
         onCategorySelected = viewModel::selectCategory,
         onRefresh = viewModel::refresh,
+        onRetry = viewModel::retry,
+        onDismissError = viewModel::dismissError,
+        onPostClick = { post -> onOpenThread(post.id.toString(), post.title) },
     )
 }
 
@@ -64,12 +72,24 @@ fun HomeScreen(
     uiState: HomeUiState,
     onCategorySelected: (PostCategory?) -> Unit,
     onRefresh: () -> Unit,
+    onRetry: () -> Unit,
+    onDismissError: () -> Unit,
+    onPostClick: (Post) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
 
+    LaunchedEffect(uiState.errorMessage) {
+        val message = uiState.errorMessage
+        if (!message.isNullOrBlank() && uiState.posts.isNotEmpty()) {
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            onDismissError()
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         HomeHeader(
+            selectedCategory = uiState.selectedCategory,
             onSearchClick = {
                 Toast.makeText(context, "搜索页待接入", Toast.LENGTH_SHORT).show()
             },
@@ -85,6 +105,10 @@ fun HomeScreen(
         ) {
             when {
                 uiState.isLoading -> LoadingState()
+                uiState.errorMessage != null && uiState.posts.isEmpty() -> HomeErrorState(
+                    message = uiState.errorMessage,
+                    onRetry = onRetry,
+                )
                 uiState.posts.isEmpty() -> EmptyState("这个分类下还没有帖子")
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -95,9 +119,7 @@ fun HomeScreen(
                         PostCard(
                             post = post,
                             showExcerpt = uiState.showExcerpt,
-                            onClick = {
-                                Toast.makeText(context, "帖子详情页待接入：${post.title}", Toast.LENGTH_SHORT).show()
-                            },
+                            onClick = { onPostClick(post) },
                         )
                     }
                 }
@@ -107,7 +129,31 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeHeader(onSearchClick: () -> Unit) {
+private fun HomeErrorState(message: String, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = onRetry) {
+            Text("重试")
+        }
+    }
+}
+
+@Composable
+private fun HomeHeader(
+    selectedCategory: PostCategory?,
+    onSearchClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -115,13 +161,13 @@ private fun HomeHeader(onSearchClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "步行街",
+            text = selectedCategory?.label ?: "虎扑推荐",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.ExtraBold,
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            text = "演示数据",
+            text = if (selectedCategory == null) "全站混合" else "实时",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
@@ -182,7 +228,10 @@ private fun PostCard(
                 .padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CategoryTag(post.category)
+                CategoryTag(
+                    text = post.topic.ifBlank { post.category.label },
+                    category = post.category,
+                )
                 if (post.isPinned) {
                     Spacer(Modifier.width(6.dp))
                     TextBadge(text = "置顶", color = MaterialTheme.colorScheme.primary)
@@ -192,11 +241,13 @@ private fun PostCard(
                     TextBadge(text = "热", color = Color(0xFFF08C00))
                 }
                 Spacer(Modifier.weight(1f))
-                Text(
-                    text = post.publishedAt,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (post.publishedAt.isNotBlank()) {
+                    Text(
+                        text = post.publishedAt,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             Spacer(Modifier.height(8.dp))
@@ -233,8 +284,10 @@ private fun PostCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                MetaText("浏览 ${formatCount(post.views)}")
-                Spacer(Modifier.width(10.dp))
+                if (post.views > 0) {
+                    MetaText("浏览 ${formatCount(post.views)}")
+                    Spacer(Modifier.width(10.dp))
+                }
                 MetaText("回复 ${formatCount(post.replies)}")
                 Spacer(Modifier.width(10.dp))
                 Icon(
@@ -251,7 +304,7 @@ private fun PostCard(
 }
 
 @Composable
-private fun CategoryTag(category: PostCategory) {
+private fun CategoryTag(text: String, category: PostCategory) {
     val color = when (category) {
         PostCategory.WALKING_STREET -> Color(0xFFE23B2E)
         PostCategory.BASKETBALL -> Color(0xFFF08C00)
@@ -259,7 +312,7 @@ private fun CategoryTag(category: PostCategory) {
         PostCategory.GEAR -> Color(0xFF2E9E5B)
     }
     Text(
-        text = category.label,
+        text = text,
         color = color,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,

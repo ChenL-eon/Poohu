@@ -1,11 +1,11 @@
 package com.poohu.app.di
 
 import android.content.Context
-import com.poohu.app.data.fake.FakeFeedRepository
 import com.poohu.app.data.fake.FakeMatchRepository
 import com.poohu.app.data.fake.FakeUserRepository
 import com.poohu.app.data.hupu.HupuCommunityRepository
 import com.poohu.app.data.hupu.HupuCookieSession
+import com.poohu.app.data.hupu.HupuFeedRepository
 import com.poohu.app.data.hupu.HupuSpaceRepository
 import com.poohu.app.data.hupu.HupuThreadRepository
 import com.poohu.app.data.local.BrowsingHistoryStore
@@ -41,7 +41,7 @@ interface AppContainer {
 class DefaultAppContainer(context: Context) : AppContainer {
     private val appContext = context.applicationContext
 
-    override val feedRepository: FeedRepository by lazy { FakeFeedRepository() }
+    override val feedRepository: FeedRepository by lazy { HupuFeedRepository() }
     override val matchRepository: MatchRepository by lazy { HupuMatchRepository() }
     override val fallbackMatchRepository: MatchRepository by lazy { FakeMatchRepository() }
     override val userRepository: UserRepository by lazy { FakeUserRepository() }
