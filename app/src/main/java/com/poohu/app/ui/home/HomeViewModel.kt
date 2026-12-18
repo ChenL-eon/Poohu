@@ -7,7 +7,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.poohu.app.data.model.HomeTab
 import com.poohu.app.data.model.Match
-import com.poohu.app.data.model.MatchStatus
 import com.poohu.app.data.model.Post
 import com.poohu.app.data.model.PostAuthor
 import com.poohu.app.data.model.Sport
@@ -35,7 +34,7 @@ data class HomeUiState(
     val tabOrder: List<HomeTab> = HomeTab.defaultOrder,
     val hiddenTabs: Set<HomeTab> = emptySet(),
     val posts: List<Post> = emptyList(),
-    /** 体育标签顶部的对应赛程 */
+    /** 体育标签对应的全部赛程（含往期、今日与未来，由界面按日期切换展示） */
     val matches: List<Match> = emptyList(),
     val matchesError: String? = null,
     val isRefreshing: Boolean = false,
@@ -158,7 +157,7 @@ class HomeViewModel(
                 return@launch
             }
             val newPosts = postsResult.getOrNull()?.let(::enrichAuthors)
-            val newMatches = matchResult?.getOrNull()?.let { pickMatches(it, tab) }
+            val newMatches = matchResult?.getOrNull()?.let { filterMatches(it, tab) }
             val newsError = postsResult.exceptionOrNull()?.let { errorMessageOf(it, "刷新失败，请稍后再试") }
             val matchesError = matchResult?.exceptionOrNull()?.let { errorMessageOf(it, "赛程刷新失败") }
             _uiState.update { state ->
@@ -236,7 +235,7 @@ class HomeViewModel(
                 if (_uiState.value.selectedTab != tab) return@launch
                 val posts = postsResult.getOrNull()?.let(::enrichAuthors).orEmpty()
                 val newsError = postsResult.exceptionOrNull()?.let { errorMessageOf(it, "加载失败，请稍后再试") }
-                val matches = matchResult?.getOrNull()?.let { pickMatches(it, tab) }.orEmpty()
+                val matches = matchResult?.getOrNull()?.let { filterMatches(it, tab) }.orEmpty()
                 val matchesError = matchResult?.exceptionOrNull()?.let { errorMessageOf(it, "赛程加载失败") }
                 _uiState.update {
                     it.copy(
@@ -259,26 +258,15 @@ class HomeViewModel(
         }
     }
 
-    /** 体育标签的顶部赛程：优先今天，其次最近未开始，最后最近已结束。 */
-    private fun pickMatches(all: List<Match>, tab: HomeTab): List<Match> {
+    /** 体育标签对应的全部赛程：接口本身覆盖前后约一个月，这里只按标签过滤并按开赛时间排序。 */
+    private fun filterMatches(all: List<Match>, tab: HomeTab): List<Match> {
         val filtered = when (tab) {
             HomeTab.NBA -> all.filter { it.competition.equals("NBA", ignoreCase = true) }
             HomeTab.CBA -> all.filter { it.competition.equals("CBA", ignoreCase = true) }
             HomeTab.FOOTBALL -> all.filter { it.sport == Sport.FOOTBALL }
             else -> return emptyList()
         }
-        val today = filtered
-            .filter { it.dateLabel.startsWith("今天") }
-            .sortedBy { it.startTimeMillis }
-        if (today.isNotEmpty()) return today.take(10)
-        val upcoming = filtered
-            .filter { it.status == MatchStatus.UPCOMING }
-            .sortedBy { it.startTimeMillis }
-        if (upcoming.isNotEmpty()) return upcoming.take(6)
-        return filtered
-            .filter { it.status == MatchStatus.FINISHED }
-            .sortedByDescending { it.startTimeMillis }
-            .take(4)
+        return filtered.sortedBy { it.startTimeMillis }
     }
 
     /**

@@ -3,6 +3,7 @@ package com.poohu.app.ui.home
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.poohu.app.data.hupu.HupuScheduleParser
 import com.poohu.app.data.hupu.HupuUrls
 import com.poohu.app.data.model.HomeTab
 import com.poohu.app.data.model.Match
@@ -80,6 +82,10 @@ import com.poohu.app.ui.matchdetail.RemoteAvatar
 import com.poohu.app.ui.util.formatCount
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.abs
 
 @Composable
 fun HomeRoute(
@@ -296,6 +302,39 @@ private fun HomeContentList(
     }
 }
 
+private data class HomeMatchDay(
+    val epochDay: Long,
+    val label: String,
+    val matches: List<Match>,
+)
+
+/** 按自然日给赛程分组（含往期、今天与未来），组内按开赛时间排序。 */
+private fun buildHomeMatchDays(matches: List<Match>, today: LocalDate): List<HomeMatchDay> {
+    if (matches.isEmpty()) return emptyList()
+    val zone = ZoneId.systemDefault()
+    val grouped = LinkedHashMap<Long, MutableList<Match>>()
+    matches.forEach { match ->
+        val epochDay = if (match.startTimeMillis > 0L) {
+            Instant.ofEpochMilli(match.startTimeMillis).atZone(zone).toLocalDate().toEpochDay()
+        } else {
+            Long.MIN_VALUE
+        }
+        grouped.getOrPut(epochDay) { mutableListOf() }.add(match)
+    }
+    return grouped.map { (epochDay, list) ->
+        val label = if (epochDay == Long.MIN_VALUE) {
+            "日期待定"
+        } else {
+            HupuScheduleParser.formatDateLabel(LocalDate.ofEpochDay(epochDay), today)
+        }
+        HomeMatchDay(
+            epochDay = epochDay,
+            label = label,
+            matches = list.sortedBy { it.startTimeMillis },
+        )
+    }.sortedBy { it.epochDay }
+}
+
 @Composable
 private fun HomeMatchSection(
     tab: HomeTab,
@@ -303,42 +342,89 @@ private fun HomeMatchSection(
     errorMessage: String?,
     onMatchClick: (Match) -> Unit,
 ) {
+    val today = remember { LocalDate.now() }
+    val todayEpochDay = today.toEpochDay()
+    val days = remember(matches) { buildHomeMatchDays(matches, today) }
+    // 默认定位到今天；今天没有比赛时退到最接近今天的日期
+    var selectedEpochDay by rememberSaveable(tab) { mutableStateOf(todayEpochDay) }
+    val selectedDay = days.firstOrNull { it.epochDay == selectedEpochDay }
+        ?: days.minByOrNull { day ->
+            if (day.epochDay == Long.MIN_VALUE) Long.MAX_VALUE else abs(day.epochDay - selectedEpochDay)
+        }
+    val todayExists = days.any { it.epochDay == todayEpochDay }
+    val dateListState = rememberLazyListState()
+    val selectedIndex = days.indexOfFirst { it.epochDay == selectedDay?.epochDay }
+    LaunchedEffect(tab, days.isNotEmpty()) {
+        if (selectedIndex > 0) {
+            dateListState.scrollToItem((selectedIndex - 1).coerceAtLeast(0))
+        }
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
-        SectionTitleRow(text = "${tab.label} 赛程")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionTitleRow(text = "${tab.label} 赛程")
+            Spacer(Modifier.weight(1f))
+            if (todayExists && selectedDay != null && selectedDay.epochDay != todayEpochDay) {
+                Text(
+                    text = "回到今天",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { selectedEpochDay = todayEpochDay }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(8.dp))
         when {
-            errorMessage != null && matches.isEmpty() -> Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 18.dp),
-                )
-            }
-            matches.isEmpty() -> Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "暂无近期${tab.label}赛程",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 18.dp),
-                )
-            }
-            else -> LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(matches, key = { it.id }) { match ->
-                    HomeMatchCard(match = match, onClick = { onMatchClick(match) })
+            errorMessage != null && matches.isEmpty() -> MatchHintBox(errorMessage)
+            selectedDay == null -> MatchHintBox("暂无${tab.label}赛程")
+            else -> {
+                LazyRow(
+                    state = dateListState,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(days, key = { it.epochDay }) { day ->
+                        SelectableChip(
+                            text = day.label,
+                            selected = day.epochDay == selectedDay.epochDay,
+                            onClick = { selectedEpochDay = day.epochDay },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(selectedDay.matches, key = { it.id }) { match ->
+                        HomeMatchCard(match = match, onClick = { onMatchClick(match) })
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MatchHintBox(text: String) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 18.dp),
+        )
     }
 }
 
@@ -362,12 +448,15 @@ private fun SectionTitleRow(text: String) {
 
 @Composable
 private fun HomeMatchCard(match: Match, onClick: () -> Unit) {
+    val hasDetail = !match.detailUrl.isNullOrBlank()
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 1.dp,
-        modifier = Modifier.width(196.dp),
+        modifier = Modifier
+            .width(196.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = hasDetail, onClick = onClick),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -382,7 +471,7 @@ private fun HomeMatchCard(match: Match, onClick: () -> Unit) {
                 Spacer(Modifier.width(6.dp))
                 val statusText = when (match.status) {
                     MatchStatus.LIVE -> match.phase?.takeIf { it.isNotBlank() } ?: "进行中"
-                    MatchStatus.UPCOMING -> match.dateLabel
+                    MatchStatus.UPCOMING -> "未开始"
                     MatchStatus.FINISHED -> "已结束"
                 }
                 Text(
@@ -410,20 +499,37 @@ private fun HomeMatchCard(match: Match, onClick: () -> Unit) {
                 highlight = match.homeScore?.let { match.awayScore != null && match.awayScore > it } ?: false,
             )
             Spacer(Modifier.height(10.dp))
-            Text(
-                text = if (match.status == MatchStatus.UPCOMING) {
-                    "${match.dateLabel} ${match.startTime}".trim()
-                } else {
-                    match.startTime.takeIf { it.isNotBlank() }?.let { "开赛 $it" } ?: "查看比赛详情"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (match.status == MatchStatus.UPCOMING) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                fontWeight = if (match.status == MatchStatus.UPCOMING) FontWeight.SemiBold else FontWeight.Normal,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = when {
+                        match.status == MatchStatus.UPCOMING -> "${match.startTime} 开赛".trim()
+                        match.startTime.isNotBlank() -> "开赛 ${match.startTime}"
+                        else -> "比赛结束"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (match.status == MatchStatus.UPCOMING) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    fontWeight = if (match.status == MatchStatus.UPCOMING) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (hasDetail) {
+                    Text(
+                        text = "去评分 ›",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
