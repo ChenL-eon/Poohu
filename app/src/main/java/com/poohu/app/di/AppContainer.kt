@@ -4,7 +4,9 @@ import android.content.Context
 import com.poohu.app.data.fake.FakeFeedRepository
 import com.poohu.app.data.fake.FakeMatchRepository
 import com.poohu.app.data.fake.FakeUserRepository
+import com.poohu.app.data.hupu.HupuCookieSession
 import com.poohu.app.data.remote.GitHubUpdateRepository
+import com.poohu.app.data.remote.HupuMatchRepository
 import com.poohu.app.data.repository.FeedRepository
 import com.poohu.app.data.repository.MatchRepository
 import com.poohu.app.data.repository.SettingsRepository
@@ -19,19 +21,25 @@ import com.poohu.app.data.settings.DataStoreSettingsRepository
 interface AppContainer {
     val feedRepository: FeedRepository
     val matchRepository: MatchRepository
+
+    /** 真实赛程不可用时的演示数据兜底 */
+    val fallbackMatchRepository: MatchRepository
     val userRepository: UserRepository
     val settingsRepository: SettingsRepository
     val updateRepository: UpdateRepository
+    val cookieSession: HupuCookieSession
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
     private val appContext = context.applicationContext
 
     override val feedRepository: FeedRepository by lazy { FakeFeedRepository() }
-    override val matchRepository: MatchRepository by lazy { FakeMatchRepository() }
+    override val matchRepository: MatchRepository by lazy { HupuMatchRepository() }
+    override val fallbackMatchRepository: MatchRepository by lazy { FakeMatchRepository() }
     override val userRepository: UserRepository by lazy { FakeUserRepository() }
     override val settingsRepository: SettingsRepository by lazy {
         DataStoreSettingsRepository(appContext)
     }
     override val updateRepository: UpdateRepository by lazy { GitHubUpdateRepository() }
+    override val cookieSession: HupuCookieSession by lazy { HupuCookieSession(appContext) }
 }

@@ -9,6 +9,8 @@ import androidx.core.net.toUri
 object AppLinks {
     const val REPOSITORY_URL = "https://github.com/ChenL-eon/Poohu"
     const val RELEASES_URL = "https://github.com/ChenL-eon/Poohu/releases"
+    const val LICENSE_URL = "https://github.com/ChenL-eon/Poohu/blob/main/LICENSE"
+    const val MIAPOU_URL = "https://github.com/KiritoXDone/Miaopu"
 }
 
 /** 用系统浏览器打开外部链接；设备上没有可用浏览器时退回 Toast 显示地址。 */

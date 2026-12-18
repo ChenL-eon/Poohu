@@ -22,7 +22,7 @@ private fun team(name: String, abbr: String, colorArgb: Long) = Team(name, abbr,
 
 private val SAMPLE_MATCHES = listOf(
     Match(
-        id = 1,
+        id = "1",
         sport = Sport.BASKETBALL,
         league = "NBA",
         home = team("湖人", "LAL", 0xFF552583),
@@ -36,7 +36,7 @@ private val SAMPLE_MATCHES = listOf(
         venue = "Crypto.com 球馆",
     ),
     Match(
-        id = 2,
+        id = "2",
         sport = Sport.BASKETBALL,
         league = "CBA",
         home = team("辽宁", "LIA", 0xFF1F6FB2),
@@ -50,7 +50,7 @@ private val SAMPLE_MATCHES = listOf(
         venue = "辽宁体育馆",
     ),
     Match(
-        id = 3,
+        id = "3",
         sport = Sport.BASKETBALL,
         league = "NBA",
         home = team("凯尔特人", "BOS", 0xFF007A33),
@@ -62,7 +62,7 @@ private val SAMPLE_MATCHES = listOf(
         startTime = "08:00",
     ),
     Match(
-        id = 4,
+        id = "4",
         sport = Sport.FOOTBALL,
         league = "英超",
         home = team("阿森纳", "ARS", 0xFFEF0107),
@@ -74,7 +74,7 @@ private val SAMPLE_MATCHES = listOf(
         startTime = "03:00",
     ),
     Match(
-        id = 5,
+        id = "5",
         sport = Sport.BASKETBALL,
         league = "NBA",
         home = team("雷霆", "OKC", 0xFF007AC1),
@@ -85,7 +85,7 @@ private val SAMPLE_MATCHES = listOf(
         venue = "Paycom 中心",
     ),
     Match(
-        id = 6,
+        id = "6",
         sport = Sport.BASKETBALL,
         league = "NBA",
         home = team("雄鹿", "MIL", 0xFF00471B),
@@ -95,7 +95,7 @@ private val SAMPLE_MATCHES = listOf(
         startTime = "09:30",
     ),
     Match(
-        id = 7,
+        id = "7",
         sport = Sport.FOOTBALL,
         league = "英超",
         home = team("曼城", "MCI", 0xFF6CABDD),
@@ -106,7 +106,7 @@ private val SAMPLE_MATCHES = listOf(
         venue = "伊蒂哈德球场",
     ),
     Match(
-        id = 8,
+        id = "8",
         sport = Sport.BASKETBALL,
         league = "CBA",
         home = team("浙江", "ZHE", 0xFFE63946),
@@ -116,7 +116,7 @@ private val SAMPLE_MATCHES = listOf(
         startTime = "19:35",
     ),
     Match(
-        id = 9,
+        id = "9",
         sport = Sport.FOOTBALL,
         league = "中超",
         home = team("上海海港", "SHP", 0xFFC8102E),
@@ -127,7 +127,7 @@ private val SAMPLE_MATCHES = listOf(
         venue = "浦东足球场",
     ),
     Match(
-        id = 10,
+        id = "10",
         sport = Sport.FOOTBALL,
         league = "西甲",
         home = team("皇家马德里", "RMA", 0xFFB08D3F),

@@ -13,14 +13,14 @@ enum class MatchStatus(val label: String) {
 
 data class Team(
     val name: String,
-    /** 三字母缩写，用于圆形队徽占位 */
+    /** 圆形队徽占位上的缩写：中文取前两字，英文取前三个字母 */
     val abbr: String,
     /** 队伍主色，ARGB */
     val colorArgb: Long,
 )
 
 data class Match(
-    val id: Long,
+    val id: String,
     val sport: Sport,
     val league: String,
     val home: Team,
@@ -35,4 +35,6 @@ data class Match(
     /** 进行中的阶段，如 "第4节 08:12" */
     val phase: String? = null,
     val venue: String? = null,
+    /** 开赛时间戳（毫秒）；演示数据没有真实时间，默认为 0 */
+    val startTimeMillis: Long = 0L,
 )

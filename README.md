@@ -1,39 +1,43 @@
 # Poohu
 
-第三方虎扑安卓客户端（学习自用，当前为假数据框架）。
+第三方虎扑安卓客户端（学习自用）。
 
 ## 现状
 
 - 原生 Kotlin + Jetpack Compose（Material 3），单模块 `:app`
-- 三个一级页面：**首页**（信息流 + 分类筛选 + 下拉刷新）、**比赛**（按状态/日期分组的赛程 + 球类筛选）、**我的**（资料卡 + 数据统计 + 菜单）
-- **设置页**（我的 → 设置，二级路由，进入后隐藏底部导航）：主题模式（跟随系统/浅色/深色）、列表是否显示帖子摘要、清除缓存（显示占用并真实清理）、关于（版本号、开源地址、数据来源）
-- **关于页**（我的 → 关于 Poohu，或 设置 → 关于 Poohu，二级路由）：品牌信息、版本号、开源地址、更新日志入口、声明，以及**检查更新**（请求 GitHub Releases 公开接口，对比版本号，有新版弹窗提示并可跳转浏览器下载 APK，已是最新/失败有对应提示）
+- 三个一级页面：**首页**（信息流 + 分类筛选 + 下拉刷新，演示数据）、**比赛**（**虎扑真实赛程**：NBA / CBA / 英超 / 世界杯等，按状态和日期分组 + 球类筛选 + 下拉刷新；接口不可用时自动回退演示数据并提示）、**我的**（虎扑登录入口 + 资料卡 + 数据统计 + 菜单）
+- **登录虎扑**（我的 → 登录虎扑，二级路由）：内嵌虎扑官方 passport 登录页（WebView，只允许 hupu.com / hoopchina.com.cn 的 https 页面），登录成功后自动检测 `ua` Cookie，用 AndroidKeyStore 的 AES/GCM 加密后保存在本机；可在我的页退出登录并清除 Cookie
+- **设置页**（我的 → 设置，二级路由）：主题模式（跟随系统/浅色/深色）、列表是否显示帖子摘要、清除缓存、关于
+- **关于页**（二级路由）：品牌信息、版本号、开源地址、更新日志入口、开源许可（GPL-3.0）、参考项目、声明，以及**检查更新**（请求 GitHub Releases 公开接口，对比版本号，有新版弹窗提示并可跳转浏览器下载 APK，已是最新/失败有对应提示）
 - 设置通过 DataStore Preferences 持久化：主题切换即时生效（含状态栏图标颜色），摘要开关实时作用于首页卡片
-- 三个业务板块的数据全部来自 `data/fake/` 下的三个假 Repository（模拟 350ms 延迟）；`INTERNET` 权限仅用于「检查更新」访问 GitHub Releases 公开接口
+- 登录和赛程接口依赖 `INTERNET` 权限（同时用于检查更新访问 GitHub Releases）
+- 首页与个人资料仍使用 `data/fake/` 下的假 Repository；比赛页已接入虎扑公开赛程接口 `match-api.hupu.com`
 
 ## 目录结构
 
 ```
 app/src/main/java/com/poohu/app/
-├── PoohuApplication.kt        # Application，持有 AppContainer
+├── PoohuApplication.kt        # Application，持有 AppContainer 并预读登录态
 ├── MainActivity.kt            # 单 Activity，edge-to-edge
-├── di/AppContainer.kt         # 手写依赖容器（接口 → Fake 实现）
+├── di/AppContainer.kt         # 手写依赖容器（接口 → 实现）
 ├── data/
 │   ├── model/                 # Post / Match / UserProfile
 │   ├── repository/            # 仓库接口（上层只依赖接口）
 │   ├── settings/              # AppSettings / ThemeMode + DataStore 实现
 │   ├── update/                # AppUpdate + 版本号比较器
-│   ├── remote/                # GitHubUpdateRepository（检查更新，HttpURLConnection）
-│   └── fake/                  # 假数据实现 + 示例数据
+│   ├── hupu/                  # HupuUrls / HupuCookieSession / SecureCookieStore / HupuScheduleParser
+│   ├── remote/                # HupuMatchRepository（真实赛程）、GitHubUpdateRepository（检查更新）
+│   └── fake/                  # 假数据实现 + 示例数据（首页、个人资料、赛程兜底）
 └── ui/
     ├── PoohuApp.kt            # Scaffold + 底部导航 + NavHost
-    ├── navigation/            # 三个一级路由定义
+    ├── navigation/            # 路由定义
     ├── theme/                 # 配色（虎扑红）、字体
     ├── components/            # 通用组件（头像、Chip、加载/空状态）
-    ├── util/                  # 计数格式化
+    ├── util/                  # 计数格式化、外部链接
     ├── home/                  # 首页：Screen + ViewModel + UiState
     ├── games/                 # 比赛：Screen + ViewModel + UiState
-    ├── profile/               # 我的：Screen + ViewModel + UiState
+    ├── profile/               # 我的：Screen + ViewModel + UiState（含登录状态）
+    ├── login/                 # 登录虎扑：WebView + Cookie 捕获
     ├── settings/              # 设置：Screen + ViewModel + UiState
     └── about/                 # 关于：Screen + ViewModel + 检查更新
 ```
@@ -46,11 +50,16 @@ app/src/main/java/com/poohu/app/
 
 产物在 `app\build\outputs\apk\debug\app-debug.apk`。
 
-## 接入真实数据时改哪里
+## 接入真实数据说明
 
-1. 在 `data/remote/` 新增 Retrofit 接口 + DTO + `RemoteXxxRepository` 实现 `data/repository/` 里的接口
-2. 在 `di/AppContainer.kt` 把 `FakeXxxRepository()` 换成 `RemoteXxxRepository(...)`
-3. `INTERNET` 权限已为检查更新申请好，无需再加
-4. 删除 `data/fake/` 下的假数据
+1. **赛程**：`data/remote/HupuMatchRepository.kt` 调用虎扑公开只读接口 `getScheduleListByTagForH5`（NBA / CBA / 英超 / 世界杯 + 公共热点按关键字过滤），解析逻辑在 `data/hupu/HupuScheduleParser.kt`，时间窗口为今天前 2 天到未来 7 天；若全部来源失败，`GamesViewModel` 回退 `FakeMatchRepository` 并展示演示数据提示条
+2. **登录**：走虎扑官方 passport 网页，`HupuCookieSession` 从 WebView 的 CookieManager 合并 6 个虎扑域名的 Cookie，检测 `ua` 后加密保存；登录后可用于后续需要 Cookie 的接口（例如关注、回帖等）
+3. 目前赛程接口无需 Cookie；如需调用虎扑其它接口，可读取 `HupuCookieSession.cookieHeader()` 自行拼 `Cookie` 请求头
+4. `INTERNET` 权限已申请，无需再加
 
-ViewModel 和 UI 层不需要任何改动。
+ViewModel 和 UI 层通过 `MatchRepository` / `HupuCookieSession` 解耦，替换数据实现时无需改动界面。
+
+## 许可与致谢
+
+- Poohu 原创代码基于 **GPL-3.0** 许可开源（见 [LICENSE](LICENSE)）。
+- 登录（passport WebView + Cookie 会话 + AndroidKeyStore 加密存储）与赛程（虎扑公开赛程接口、频道合并与公共热点过滤）的实现思路参考了 [Miaopu / 喵扑](https://github.com/KiritoXDone/Miaopu)（GPL-3.0），代码为独立编写。

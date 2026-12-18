@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.poohu.app.data.hupu.HupuCookieSession
 import com.poohu.app.data.model.UserProfile
 import com.poohu.app.data.repository.UserRepository
 import com.poohu.app.ui.appContainer
@@ -18,15 +19,30 @@ import kotlinx.coroutines.launch
 data class ProfileUiState(
     val isLoading: Boolean = true,
     val profile: UserProfile? = null,
+    val isLoggedIn: Boolean = false,
 )
 
-class ProfileViewModel(private val repository: UserRepository) : ViewModel() {
+class ProfileViewModel(
+    private val repository: UserRepository,
+    private val cookieSession: HupuCookieSession,
+) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ProfileUiState())
+    private val _uiState = MutableStateFlow(
+        ProfileUiState(isLoggedIn = cookieSession.isLoggedIn.value),
+    )
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
     init {
         load()
+        viewModelScope.launch {
+            cookieSession.isLoggedIn.collect { loggedIn ->
+                _uiState.update { it.copy(isLoggedIn = loggedIn) }
+            }
+        }
+    }
+
+    fun logout() {
+        cookieSession.clear()
     }
 
     private fun load() {
@@ -45,7 +61,8 @@ class ProfileViewModel(private val repository: UserRepository) : ViewModel() {
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                ProfileViewModel(appContainer().userRepository)
+                val container = appContainer()
+                ProfileViewModel(container.userRepository, container.cookieSession)
             }
         }
     }

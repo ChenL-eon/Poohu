@@ -1,5 +1,6 @@
 package com.poohu.app.ui.games
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,12 +23,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +50,12 @@ import java.time.LocalDate
 @Composable
 fun GamesRoute(viewModel: GamesViewModel = viewModel(factory = GamesViewModel.Factory)) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(uiState.errorMessage) {
+        val message = uiState.errorMessage ?: return@LaunchedEffect
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        viewModel.dismissError()
+    }
     GamesScreen(
         uiState = uiState,
         onSportSelected = viewModel::selectSport,
@@ -63,7 +72,7 @@ fun GamesScreen(
     modifier: Modifier = Modifier,
 ) {
     val today = remember { LocalDate.now() }
-    val dateText = remember(today) { "${today.monthValue}月${today.dayOfMonth}日 · 今日赛程" }
+    val dateText = remember(today) { "${today.monthValue}月${today.dayOfMonth}日 · 虎扑赛程" }
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -85,6 +94,12 @@ fun GamesScreen(
         }
 
         SportRow(selected = uiState.selectedSport, onSelected = onSportSelected)
+
+        if (uiState.isDemoData) {
+            DemoDataBanner(
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+            )
+        }
 
         PullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
@@ -136,6 +151,22 @@ private fun SportRow(
                 onClick = { onSelected(sport) },
             )
         }
+    }
+}
+
+@Composable
+private fun DemoDataBanner(modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = "真实赛程暂不可用，当前显示演示数据；下拉可重试",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
     }
 }
 

@@ -29,10 +29,15 @@ data class GamesUiState(
     val selectedSport: Sport? = null,
     val sections: List<MatchSection> = emptyList(),
     val isRefreshing: Boolean = false,
+    /** 真实赛程不可用、当前展示的是 FakeMatchRepository 演示数据 */
+    val isDemoData: Boolean = false,
     val errorMessage: String? = null,
 )
 
-class GamesViewModel(private val repository: MatchRepository) : ViewModel() {
+class GamesViewModel(
+    private val repository: MatchRepository,
+    private val fallbackRepository: MatchRepository,
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GamesUiState())
     val uiState: StateFlow<GamesUiState> = _uiState.asStateFlow()
@@ -64,6 +69,7 @@ class GamesViewModel(private val repository: MatchRepository) : ViewModel() {
                 _uiState.update {
                     it.copy(
                         isRefreshing = false,
+                        isDemoData = false,
                         errorMessage = null,
                         sections = buildSections(matches, it.selectedSport),
                     )
@@ -71,7 +77,16 @@ class GamesViewModel(private val repository: MatchRepository) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(isRefreshing = false, errorMessage = "刷新失败，请稍后再试") }
+                _uiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        errorMessage = if (it.isDemoData) {
+                            "真实赛程仍不可用，请检查网络后重试"
+                        } else {
+                            "刷新失败，已保留当前赛程"
+                        },
+                    )
+                }
             }
         }
     }
@@ -88,34 +103,45 @@ class GamesViewModel(private val repository: MatchRepository) : ViewModel() {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        isDemoData = false,
                         sections = buildSections(matches, it.selectedSport),
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = "加载失败，请稍后再试") }
+                // 真实赛程不可用（网络/接口变动）时退回演示数据，至少保证页面有内容可看
+                val demo = runCatching { fallbackRepository.getMatches() }.getOrElse { emptyList() }
+                allMatches = demo
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isDemoData = true,
+                        errorMessage = "真实赛程加载失败，已显示演示数据",
+                        sections = buildSections(demo, it.selectedSport),
+                    )
+                }
             }
         }
     }
 
     /**
-     * 分组顺序：进行中 → 未开始（按日期分组，保持数据源里的先后）→ 已结束（最近的排前面）。
+     * 分组顺序：进行中 → 未开始（按日期分组，组内按开赛时间）→ 已结束（最近的排前面）。
      */
     private fun buildSections(matches: List<Match>, sport: Sport?): List<MatchSection> {
         val filtered = if (sport == null) matches else matches.filter { it.sport == sport }
-        val live = filtered.filter { it.status == MatchStatus.LIVE }
+        val live = filtered.filter { it.status == MatchStatus.LIVE }.sortedBy { it.startTimeMillis }
         val upcoming = filtered
             .filter { it.status == MatchStatus.UPCOMING }
             .groupBy { it.dateLabel }
         val finished = filtered
             .filter { it.status == MatchStatus.FINISHED }
-            .sortedByDescending { it.startTime }
+            .sortedByDescending { if (it.startTimeMillis > 0L) it.startTimeMillis else Long.MIN_VALUE }
 
         return buildList {
             if (live.isNotEmpty()) add(MatchSection("进行中", live))
             upcoming.forEach { (dateLabel, list) ->
-                add(MatchSection(dateLabel, list.sortedBy { it.startTime }))
+                add(MatchSection(dateLabel, list.sortedBy { it.startTimeMillis }))
             }
             if (finished.isNotEmpty()) add(MatchSection("已结束", finished))
         }
@@ -124,7 +150,8 @@ class GamesViewModel(private val repository: MatchRepository) : ViewModel() {
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                GamesViewModel(appContainer().matchRepository)
+                val container = appContainer()
+                GamesViewModel(container.matchRepository, container.fallbackMatchRepository)
             }
         }
     }

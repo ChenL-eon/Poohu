@@ -13,5 +13,7 @@ class PoohuApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = DefaultAppContainer(this)
+        // 读取本地加密保存的虎扑登录态（仅解密 prefs，不初始化 WebView）
+        container.cookieSession.preload()
     }
 }

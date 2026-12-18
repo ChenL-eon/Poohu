@@ -4,4 +4,5 @@ package com.poohu.app.ui.navigation
 object PoohuRoutes {
     const val SETTINGS = "settings"
     const val ABOUT = "about"
+    const val LOGIN = "login"
 }

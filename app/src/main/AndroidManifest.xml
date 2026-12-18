@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 业务数据仍为假数据；INTERNET 仅用于「检查更新」访问 GitHub Releases 公开接口 -->
+    <!-- INTERNET：虎扑公开赛程接口、检查更新（GitHub Releases）、WebView 登录虎扑官方页面 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application

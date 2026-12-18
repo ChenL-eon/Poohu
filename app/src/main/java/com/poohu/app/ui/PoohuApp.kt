@@ -21,6 +21,7 @@ import androidx.navigation.compose.rememberNavController
 import com.poohu.app.ui.about.AboutRoute
 import com.poohu.app.ui.games.GamesRoute
 import com.poohu.app.ui.home.HomeRoute
+import com.poohu.app.ui.login.LoginRoute
 import com.poohu.app.ui.navigation.PoohuRoutes
 import com.poohu.app.ui.navigation.TopLevelDestination
 import com.poohu.app.ui.profile.ProfileRoute
@@ -96,6 +97,13 @@ fun PoohuApp() {
                 ProfileRoute(
                     onNavigateToSettings = { navController.navigate(PoohuRoutes.SETTINGS) },
                     onNavigateToAbout = { navController.navigate(PoohuRoutes.ABOUT) },
+                    onNavigateToLogin = { navController.navigate(PoohuRoutes.LOGIN) },
+                )
+            }
+            composable(PoohuRoutes.LOGIN) {
+                LoginRoute(
+                    onBack = { navController.popBackStack() },
+                    onLoginSuccess = { navController.popBackStack() },
                 )
             }
             composable(PoohuRoutes.SETTINGS) {

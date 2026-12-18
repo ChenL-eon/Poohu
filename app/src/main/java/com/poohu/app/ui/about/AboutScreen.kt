@@ -48,7 +48,8 @@ import com.poohu.app.ui.util.openExternalUrl
 
 private const val DISCLAIMER =
     "Poohu 是一个第三方虎扑安卓客户端，仅用于个人学习与技术交流，与虎扑官方无关，" +
-        "也不会上架任何应用商店。应用名称、商标及相关内容归其各自所有者所有。"
+        "也不会上架任何应用商店。应用名称、商标及相关内容归其各自所有者所有。" +
+        "本项目原创代码基于 GPL-3.0 许可开源，登录与赛程实现思路参考了 Miaopu（GPL-3.0）。"
 
 @Composable
 fun AboutRoute(
@@ -141,7 +142,19 @@ fun AboutScreen(
                     onClick = { onOpenUrl(AppLinks.RELEASES_URL) },
                 )
                 SectionDivider()
-                InfoRow(title = "数据来源", trailing = "本地假数据（演示）")
+                InfoRow(title = "数据来源", trailing = "虎扑公开赛程接口 + 演示数据")
+                SectionDivider()
+                ActionRow(
+                    title = "开源许可",
+                    trailing = "GPL-3.0",
+                    onClick = { onOpenUrl(AppLinks.LICENSE_URL) },
+                )
+                SectionDivider()
+                ActionRow(
+                    title = "参考项目 · 喵扑",
+                    trailing = "GitHub",
+                    onClick = { onOpenUrl(AppLinks.MIAPOU_URL) },
+                )
                 SectionDivider()
                 InfoRow(title = "技术栈", trailing = "Kotlin · Jetpack Compose")
             }
